@@ -292,8 +292,13 @@ public static class AdmxParser
                 MaxValue = ParseLong(element.Attribute("maxValue")?.Value),
                 MaxLength = (int?)ParseLong(element.Attribute("maxLength")?.Value),
                 Expandable = ParseBool(element.Attribute("expandable")?.Value),
+                StoreAsText = ParseBool(element.Attribute("storeAsText")?.Value),
                 ExplicitValue = ParseBool(element.Attribute("explicitValue")?.Value),
                 ValuePrefix = element.Attribute("valuePrefix")?.Value,
+                TrueValue = ParseValue(element.Element(ns + "trueValue"), ns),
+                FalseValue = ParseValue(element.Element(ns + "falseValue"), ns),
+                TrueList = ParseValueList(element.Element(ns + "trueList"), ns),
+                FalseList = ParseValueList(element.Element(ns + "falseList"), ns),
                 Items = ParseEnumItems(element, ns),
             });
         }
@@ -312,7 +317,10 @@ public static class AdmxParser
 
             if (displayName is not null && value is not null)
             {
-                items.Add(new AdmxEnumItem(displayName, value));
+                items.Add(new AdmxEnumItem(
+                    displayName,
+                    value,
+                    ParseValueList(item.Element(ns + "valueList"), ns)));
             }
         }
 

@@ -52,14 +52,22 @@ public sealed record AdmxElement
     public long? MaxValue { get; init; }
     public int? MaxLength { get; init; }
     public bool Expandable { get; init; }
+    public bool StoreAsText { get; init; }
     public bool ExplicitValue { get; init; }
     public string? ValuePrefix { get; init; }
+    public RegistryValue? TrueValue { get; init; }
+    public RegistryValue? FalseValue { get; init; }
+    public IReadOnlyList<PolicyRegistryWrite> TrueList { get; init; } = [];
+    public IReadOnlyList<PolicyRegistryWrite> FalseList { get; init; } = [];
 
     /// <summary>Enum choices. Display names are still raw $(string.X) references.</summary>
     public IReadOnlyList<AdmxEnumItem> Items { get; init; } = [];
 }
 
-public sealed record AdmxEnumItem(string DisplayName, RegistryValue Value);
+public sealed record AdmxEnumItem(
+    string DisplayName,
+    RegistryValue Value,
+    IReadOnlyList<PolicyRegistryWrite> ValueList);
 
 /// <summary>One .adml file: the localized strings and the presentation layouts.</summary>
 public sealed record AdmlDocument

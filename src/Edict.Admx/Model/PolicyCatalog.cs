@@ -23,7 +23,15 @@ public enum PolicyElementKind
 }
 
 /// <summary>One choice in an enum element, with the registry value it writes.</summary>
-public sealed record PolicyEnumOption(string DisplayName, RegistryValue Value);
+/// <param name="ValueList">
+/// Extra values the choice writes beyond its own. Uncommon but real — Windows
+/// Media Player's proxy settings use it — and omitting them writes a policy that
+/// configures only part of what it claims to.
+/// </param>
+public sealed record PolicyEnumOption(
+    string DisplayName,
+    RegistryValue Value,
+    IReadOnlyList<PolicyRegistryWrite> ValueList);
 
 /// <summary>
 /// A registry value an ADMX construct writes. <paramref name="IsDelete"/> means the
@@ -79,6 +87,21 @@ public sealed record PolicyElement
 
     /// <summary>True when a text element writes REG_EXPAND_SZ.</summary>
     public bool Expandable { get; init; }
+
+    /// <summary>True when a numeric element writes its value as text rather than a DWORD.</summary>
+    public bool StoreAsText { get; init; }
+
+    /// <summary>What a checkbox writes when ticked. Defaults to DWORD 1 when unstated.</summary>
+    public RegistryValue? TrueValue { get; init; }
+
+    /// <summary>What a checkbox writes when cleared. Defaults to DWORD 0 when unstated.</summary>
+    public RegistryValue? FalseValue { get; init; }
+
+    /// <summary>Extra values written alongside <see cref="TrueValue"/>.</summary>
+    public IReadOnlyList<PolicyRegistryWrite> TrueList { get; init; } = [];
+
+    /// <summary>Extra values written alongside <see cref="FalseValue"/>.</summary>
+    public IReadOnlyList<PolicyRegistryWrite> FalseList { get; init; } = [];
 
     /// <summary>Choices, for <see cref="PolicyElementKind.Enum"/>.</summary>
     public IReadOnlyList<PolicyEnumOption> Options { get; init; } = [];

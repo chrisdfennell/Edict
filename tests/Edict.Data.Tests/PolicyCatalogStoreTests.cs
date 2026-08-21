@@ -135,7 +135,7 @@ public sealed class PolicyCatalogStoreTests : IAsyncLifetime
                         Kind = PolicyElementKind.Enum,
                         Label = "Pick one",
                         ValueName = "ChoiceValue",
-                        Options = [new PolicyEnumOption("First", RegistryValue.Number(1))],
+                        Options = [new PolicyEnumOption("First", RegistryValue.Number(1), [])],
                     },
                 ]),
         ],

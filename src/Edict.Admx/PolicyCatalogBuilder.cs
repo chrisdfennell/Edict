@@ -166,11 +166,19 @@ public sealed partial class PolicyCatalogBuilder
             MaxValue = element.MaxValue,
             MaxLength = element.MaxLength,
             Expandable = element.Expandable,
+            StoreAsText = element.StoreAsText,
             ExplicitValue = element.ExplicitValue,
             ValuePrefix = element.ValuePrefix,
+            TrueValue = element.TrueValue,
+            FalseValue = element.FalseValue,
+            TrueList = element.TrueList,
+            FalseList = element.FalseList,
             DefaultValue = presentationItem?.DefaultValue,
             Options = element.Items
-                .Select(i => new PolicyEnumOption(ResolveString(i.DisplayName, owner, i.DisplayName), i.Value))
+                .Select(i => new PolicyEnumOption(
+                    ResolveString(i.DisplayName, owner, i.DisplayName),
+                    i.Value,
+                    i.ValueList))
                 .ToList(),
         };
     }
