@@ -474,3 +474,34 @@ Microsoft's own tooling creates the file and the declaration — was rejected: f
 an existing GPO that writes to the domain *before* the operator has confirmed the
 preview, which D1 forbids.
 
+## D23 — Slice 3 verified end to end against a live domain
+
+`Edict.Web.exe verify` passes all thirteen checks against `contoso.com`,
+using a throwaway unlinked GPO. Confirmed working, in one run, through the real
+PowerShell and a real domain controller:
+
+- reading the inventory
+- creating an unlinked GPO
+- taking the mandatory pre-write backup, hidden manifest included
+- previewing changes without touching the domain
+- emitting a backup folder Import-GPO accepts, and verifying the result by
+  reading it back
+- a DWORD, a multi-string and a deletion marker surviving the round trip through
+  SYSVOL byte-correct
+- editing an existing GPO: one value changed, one added, three removed
+- recognising a write that changes nothing, and importing nothing
+- deleting the throwaway GPO
+
+The registry.pol format, the backup folder structure, the manifest declaration
+and the replace-not-merge semantics are all now confirmed against reality rather
+than inferred from documentation. Every one of them was wrong on first attempt.
+
+Still outstanding before the write path may touch a GPO that matters:
+
+- Backups are written to disk but not committed to git (D10), so there is no
+  browsable history yet.
+- Whether importing an Administrative-Templates-only backup prunes other CSEs'
+  extension GUIDs is unconfirmed. The seed carries every payload through, so the
+  design does not depend on the answer, but it has not been demonstrated.
+- Link order (D8) is still unverified.
+

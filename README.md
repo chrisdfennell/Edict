@@ -5,8 +5,9 @@ shows what a GPO actually does, and applies repeatable configuration — the par
 of GPMC that are hostile to use.
 
 **Slices 1 to 3.** A read-only GPO inventory, a searchable catalog of
-Administrative Template settings, and a write path that is built and tested but
-**not yet reachable from the web UI** — nothing you can click changes the domain.
+Administrative Template settings, and a write path that is **verified end to end
+against a live domain** but **not yet reachable from the web UI** — nothing you
+can click changes anything.
 
 The write path can only be exercised deliberately, through
 `Edict.Web.exe verify`, which acts solely on throwaway `EDICT-TEST-` GPOs that
