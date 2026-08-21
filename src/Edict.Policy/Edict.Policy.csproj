@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Edict.Admx\Edict.Admx.csproj" />
+  </ItemGroup>
+
+</Project>
