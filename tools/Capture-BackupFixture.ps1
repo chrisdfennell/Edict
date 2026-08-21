@@ -158,6 +158,10 @@ try {
 
         New-Item -ItemType Directory -Path $OutputPath -Force | Out-Null
 
+        # $env:TEMP is an 8.3 short path, while FullName comes back long. Trimming
+        # one by the length of the other mangles the display, so normalise first.
+        $OutputPath = (Resolve-Path $OutputPath).Path
+
         $backup = Backup-GPO -Name $gpoName -Domain $Domain -Path $OutputPath `
             -Comment 'Edict fixture capture'
 
@@ -184,7 +188,13 @@ if (-not $WhatIfPreference -and (Test-Path $OutputPath)) {
     Write-Host 'Folder structure:' -ForegroundColor Cyan
 
     Get-ChildItem $OutputPath -Recurse -File |
-        ForEach-Object { Write-Host "  $($_.FullName.Substring($OutputPath.Length + 1))  ($($_.Length) bytes)" }
+        ForEach-Object {
+            $relative = $_.FullName
+            if ($relative.StartsWith($OutputPath, [StringComparison]::OrdinalIgnoreCase)) {
+                $relative = $relative.Substring($OutputPath.Length).TrimStart('\')
+            }
+            Write-Host "  $relative  ($($_.Length) bytes)"
+        }
 
     $pol = Get-ChildItem $OutputPath -Recurse -Filter 'registry.pol' | Select-Object -First 1
 
