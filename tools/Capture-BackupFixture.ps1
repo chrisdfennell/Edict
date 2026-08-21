@@ -88,21 +88,12 @@ Underlying error: $($_.Exception.Message)
 "@
 }
 
-# -ErrorAction does not suppress the COM exceptions these cmdlets throw, so the
-# "does it already exist" check has to be a real try/catch.
-$existing = $null
-
-try {
-    $existing = Get-GPO -Name $gpoName -Domain $Domain -ErrorAction Stop
-}
-catch [Microsoft.GroupPolicy.GPNotFoundException] {
-    # Expected: it does not exist yet, which is what we want.
-}
-catch {
-    if ($_.Exception.Message -notmatch 'was not found|does not exist') {
-        throw "Could not check whether '$gpoName' already exists: $($_.Exception.Message)"
-    }
-}
+# Get-GPO -Name throws when the GPO is absent, which is the expected case here.
+# Catching that is awkward: a typed catch cannot be used because PowerShell
+# resolves catch types at parse time and the GroupPolicy types are not loadable
+# then, and matching the message is locale-dependent. Enumerating and filtering
+# simply returns nothing instead.
+$existing = Get-GPO -All -Domain $Domain | Where-Object { $_.DisplayName -eq $gpoName }
 
 if ($existing) {
     throw "'$gpoName' already exists (created $($existing.CreationTime)). Remove it first, or it may not be ours."
