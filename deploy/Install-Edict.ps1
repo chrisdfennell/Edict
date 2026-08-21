@@ -507,13 +507,24 @@ if ($PSCmdlet.ShouldProcess($ServiceName, 'Start the service')) {
 # --- Done --------------------------------------------------------------------
 
 Write-Host ''
-Write-Host 'Installed.' -ForegroundColor Green
-Write-Host ''
-Write-Host "  Browse to: https://$Hostname" -ForegroundColor Green
-Write-Host ''
-Write-Host "  Only $ServiceAccount can use Edict. Any other authenticated caller is"
-Write-Host '  refused and logged by name — that is the whole access control model.'
-Write-Host ''
+
+if ($WhatIfPreference) {
+    # Saying "Installed." after a dry run is a lie that costs an afternoon.
+    Write-Host 'Dry run complete. NOTHING WAS CHANGED.' -ForegroundColor Yellow
+    Write-Host ''
+    Write-Host '  No files were copied, no service was created, no DNS record was added.'
+    Write-Host '  Re-run the same command without -WhatIf to install for real.'
+    Write-Host ''
+}
+else {
+    Write-Host 'Installed.' -ForegroundColor Green
+    Write-Host ''
+    Write-Host "  Browse to: https://$Hostname" -ForegroundColor Green
+    Write-Host ''
+    Write-Host "  Only $ServiceAccount can use Edict. Any other authenticated caller is"
+    Write-Host '  refused and logged by name — that is the whole access control model.'
+    Write-Host ''
+}
 
 if ($isDomainController) {
     Write-Warn @"

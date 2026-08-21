@@ -115,5 +115,12 @@ if ($RemoveFiles -and (Test-Path $InstallPath)) {
 }
 
 Write-Host ''
-Write-Host 'Done. The HTTPS certificate was left in place; remove it from'
-Write-Host 'Cert:\LocalMachine\My yourself if nothing else uses it.'
+
+if ($WhatIfPreference) {
+    Write-Host 'Dry run complete. NOTHING WAS CHANGED.' -ForegroundColor Yellow
+    Write-Host 'Re-run without -WhatIf to uninstall for real.'
+}
+else {
+    Write-Host 'Done. The HTTPS certificate was left in place; remove it from'
+    Write-Host 'Cert:\LocalMachine\My yourself if nothing else uses it.'
+}
