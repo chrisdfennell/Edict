@@ -1,0 +1,14 @@
+@* A label/value row inside a MudSimpleTable. *@
+
+<tr>
+    <td class="edict-detail-label" style="width: 40%;">@Label</td>
+    <td>@Value</td>
+</tr>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? Value { get; set; }
+}

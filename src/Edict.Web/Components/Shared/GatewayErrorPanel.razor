@@ -1,0 +1,50 @@
+@*
+    Renders a gateway failure with the operator's next step attached. A Group
+    Policy tool that reports "something went wrong" is worse than useless, so
+    where we can name a remedy we show it verbatim and copyable.
+*@
+
+@if (Error is not null)
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-4">
+        <MudText Typo="Typo.subtitle1" Class="mb-1">@Headline</MudText>
+        <MudText Typo="Typo.body2">@Error.Message</MudText>
+
+        @if (Remedy is not null)
+        {
+            <MudText Typo="Typo.body2" Class="mt-3">What to do:</MudText>
+            <pre class="mud-typography-body2" style="white-space: pre-wrap; margin: 0.25rem 0 0 0;">@Remedy</pre>
+        }
+
+        @if (Detail is not null)
+        {
+            <MudExpansionPanels Class="mt-3" Elevation="0">
+                <MudExpansionPanel Text="Technical detail" Dense="true">
+                    <pre class="mud-typography-body2" style="white-space: pre-wrap; margin: 0;">@Detail</pre>
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+        }
+    </MudAlert>
+}
+
+@code {
+    [Parameter]
+    public Exception? Error { get; set; }
+
+    private GroupPolicyException? Typed => Error as GroupPolicyException;
+
+    private string Headline => Typed?.Category switch
+    {
+        GroupPolicyErrorCategory.ModuleMissing => "Group Policy management tools are not installed",
+        GroupPolicyErrorCategory.PowerShellUnavailable => "Windows PowerShell 5.1 could not be started",
+        GroupPolicyErrorCategory.DomainUnavailable => "The domain could not be reached",
+        GroupPolicyErrorCategory.AccessDenied => "Access denied",
+        GroupPolicyErrorCategory.Timeout => "The domain did not respond in time",
+        GroupPolicyErrorCategory.UnexpectedOutput => "Unreadable response from the Group Policy module",
+        _ => "Could not read the GPO inventory",
+    };
+
+    private string? Remedy => Typed?.Remedy;
+
+    private string? Detail => Typed?.Detail ?? (Typed is null ? Error?.ToString() : null);
+}

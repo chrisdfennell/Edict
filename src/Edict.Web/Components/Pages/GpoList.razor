@@ -1,0 +1,261 @@
+@page "/"
+@page "/gpos"
+@inject GpoInventoryStore Store
+@inject NavigationManager Navigation
+
+<PageTitle>Group Policy Objects — Edict</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+    <MudText Typo="Typo.h5" HtmlTag="h1">Group Policy Objects</MudText>
+    <MudSpacer />
+
+    @if (Store.Inventory is not null)
+    {
+        <MudText Typo="Typo.body2" Class="edict-detail-label">
+            @Store.Inventory.Gpos.Count in @Store.Inventory.Domain, read @Store.Inventory.RetrievedAt.ToLocalTime().ToString("g")
+        </MudText>
+    }
+
+    <MudButton StartIcon="@Icons.Material.Filled.Refresh"
+               Variant="Variant.Outlined"
+               Size="Size.Small"
+               Disabled="@_busy"
+               OnClick="RefreshAsync">
+        Refresh
+    </MudButton>
+</MudStack>
+
+@if (_busy)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
+}
+
+<GatewayErrorPanel Error="@Store.Error" />
+
+@if (Store.Inventory is { Warnings.Count: > 0 } inventory)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
+        <MudText Typo="Typo.subtitle2">
+            @inventory.Warnings.Count problem(s) reading the directory. The list below may be incomplete.
+        </MudText>
+        <MudList T="string" Dense="true">
+            @foreach (var warning in inventory.Warnings)
+            {
+                <MudListItem T="string" Text="@warning" />
+            }
+        </MudList>
+    </MudAlert>
+}
+
+@if (Store.Inventory is not null)
+{
+    <MudTable T="GpoInfo"
+              Items="@Store.Inventory.Gpos"
+              Filter="new Func<GpoInfo, bool>(Matches)"
+              OnRowClick="OnRowClick"
+              RowClass="edict-clickable-row"
+              Hover="true"
+              Dense="true"
+              Striped="true"
+              Elevation="1"
+              AllowUnsorted="false">
+        <ToolBarContent>
+            <MudTextField @bind-Value="_search"
+                          @bind-Value:after="StateHasChanged"
+                          Placeholder="Search name, description, owner, GUID, link or filter"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Immediate="true"
+                          Clearable="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Class="mt-0" />
+        </ToolBarContent>
+
+        <HeaderContent>
+            <MudTh>
+                <MudTableSortLabel T="GpoInfo" InitialDirection="SortDirection.Ascending"
+                                   SortBy="@(x => x.DisplayName)">Name</MudTableSortLabel>
+            </MudTh>
+            <MudTh>
+                <MudTableSortLabel T="GpoInfo" SortBy="@(x => x.Status)">Enabled</MudTableSortLabel>
+            </MudTh>
+            <MudTh>
+                <MudTableSortLabel T="GpoInfo" SortBy="@(x => x.Links.Count)">Links</MudTableSortLabel>
+            </MudTh>
+            <MudTh>Applies to</MudTh>
+            <MudTh>WMI filter</MudTh>
+            <MudTh>
+                <MudTableSortLabel T="GpoInfo" SortBy="@(x => x.ModificationTime)">Modified</MudTableSortLabel>
+            </MudTh>
+        </HeaderContent>
+
+        <RowTemplate>
+            <MudTd DataLabel="Name">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudText Typo="Typo.body2">@context.DisplayName</MudText>
+
+                    @if (context.HasVersionMismatch)
+                    {
+                        <MudTooltip Text="The directory and SYSVOL copies of this GPO are at different versions.">
+                            <MudIcon Icon="@Icons.Material.Filled.SyncProblem" Color="Color.Warning" Size="Size.Small" />
+                        </MudTooltip>
+                    }
+
+                    @if (context.PermissionError is not null)
+                    {
+                        <MudTooltip Text="@($"Permissions could not be read: {context.PermissionError}")">
+                            <MudIcon Icon="@Icons.Material.Filled.LockPerson" Color="Color.Warning" Size="Size.Small" />
+                        </MudTooltip>
+                    }
+                </MudStack>
+            </MudTd>
+
+            <MudTd DataLabel="Enabled">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@StatusColor(context.Status)">
+                    @StatusText(context.Status)
+                </MudChip>
+            </MudTd>
+
+            <MudTd DataLabel="Links">
+                @if (context.Links.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Class="edict-detail-label">Not linked</MudText>
+                }
+                else
+                {
+                    <MudTooltip Text="@string.Join("\n", context.Links.Select(DescribeLink))">
+                        <MudText Typo="Typo.body2">@context.Links.Count</MudText>
+                    </MudTooltip>
+                }
+            </MudTd>
+
+            <MudTd DataLabel="Applies to">
+                @if (context.PermissionError is not null)
+                {
+                    <MudText Typo="Typo.body2" Class="edict-detail-label">Unknown</MudText>
+                }
+                else if (context.SecurityFiltering.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Warning">Nothing</MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2">
+                        @string.Join(", ", context.SecurityFiltering.Select(t => t.Name))
+                    </MudText>
+                }
+            </MudTd>
+
+            <MudTd DataLabel="WMI filter">
+                <MudText Typo="Typo.body2" Class="@(context.WmiFilter is null ? "edict-detail-label" : null)">
+                    @(context.WmiFilter?.Name ?? "None")
+                </MudText>
+            </MudTd>
+
+            <MudTd DataLabel="Modified">
+                <MudText Typo="Typo.body2">@context.ModificationTime.ToLocalTime().ToString("g")</MudText>
+            </MudTd>
+        </RowTemplate>
+
+        <NoRecordsContent>
+            <MudText Typo="Typo.body2" Class="pa-4">No GPO matches that search.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+}
+
+@code {
+    private string? _search;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Store.EnsureLoadedAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Store.RefreshAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void OnRowClick(TableRowClickEventArgs<GpoInfo> args)
+    {
+        if (args.Item is { } gpo)
+        {
+            Navigation.NavigateTo($"/gpos/{gpo.Id}");
+        }
+    }
+
+    private bool Matches(GpoInfo gpo)
+    {
+        if (string.IsNullOrWhiteSpace(_search))
+        {
+            return true;
+        }
+
+        var term = _search.Trim();
+
+        return Contains(gpo.DisplayName)
+            || Contains(gpo.Description)
+            || Contains(gpo.Owner)
+            || Contains(gpo.Id.ToString())
+            || Contains(gpo.WmiFilter?.Name)
+            || gpo.Links.Any(l => Contains(l.SomPath) || Contains(l.SomName))
+            || gpo.SecurityFiltering.Any(t => Contains(t.Name));
+
+        bool Contains(string? value) =>
+            value is not null && value.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string DescribeLink(GpoLink link)
+    {
+        var notes = new List<string>();
+
+        if (!link.Enabled)
+        {
+            notes.Add("link disabled");
+        }
+
+        if (link.Enforced)
+        {
+            notes.Add("enforced");
+        }
+
+        return notes.Count == 0
+            ? link.SomPath
+            : $"{link.SomPath} ({string.Join(", ", notes)})";
+    }
+
+    private static string StatusText(GpoStatus status) => status switch
+    {
+        GpoStatus.AllSettingsEnabled => "All",
+        GpoStatus.UserSettingsDisabled => "Computer only",
+        GpoStatus.ComputerSettingsDisabled => "User only",
+        GpoStatus.AllSettingsDisabled => "Disabled",
+        _ => "Unknown",
+    };
+
+    private static Color StatusColor(GpoStatus status) => status switch
+    {
+        GpoStatus.AllSettingsEnabled => Color.Success,
+        GpoStatus.AllSettingsDisabled => Color.Error,
+        GpoStatus.Unknown => Color.Default,
+        _ => Color.Warning,
+    };
+}

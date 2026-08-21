@@ -1,0 +1,254 @@
+@page "/gpos/{Id:guid}"
+@inject GpoInventoryStore Store
+@inject NavigationManager Navigation
+
+<PageTitle>@(_gpo?.DisplayName ?? "GPO") — Edict</PageTitle>
+
+<MudButton StartIcon="@Icons.Material.Filled.ArrowBack"
+           Variant="Variant.Text"
+           Size="Size.Small"
+           Href="/gpos"
+           Class="mb-3">
+    All GPOs
+</MudButton>
+
+<GatewayErrorPanel Error="@Store.Error" />
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_gpo is null)
+{
+    @if (Store.Error is null)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+            No GPO with identifier @Id.ToString("B") was found in this domain.
+        </MudAlert>
+    }
+}
+else
+{
+    <MudText Typo="Typo.h5" HtmlTag="h1" Class="mb-1">@_gpo.DisplayName</MudText>
+
+    @if (_gpo.Description is { } description)
+    {
+        <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">@description</MudText>
+    }
+
+    @if (_gpo.HasVersionMismatch)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
+            The directory and SYSVOL copies of this GPO report different version numbers.
+            That usually means replication has not finished or a previous write was interrupted.
+        </MudAlert>
+    }
+
+    <MudGrid Spacing="4">
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudText Typo="Typo.subtitle1" Class="mb-3">Identity</MudText>
+                <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                    <tbody>
+                        <Field Label="GUID" Value="@_gpo.Id.ToString("B").ToUpperInvariant()" />
+                        <Field Label="Domain" Value="@_gpo.Domain" />
+                        <Field Label="Owner" Value="@(_gpo.Owner ?? "Unknown")" />
+                        <Field Label="Created" Value="@_gpo.CreationTime.ToLocalTime().ToString("f")" />
+                        <Field Label="Modified" Value="@_gpo.ModificationTime.ToLocalTime().ToString("f")" />
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudText Typo="Typo.subtitle1" Class="mb-3">Status and versions</MudText>
+                <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                    <tbody>
+                        <Field Label="Settings enabled" Value="@StatusText(_gpo.Status)" />
+                        <Field Label="Computer version"
+                               Value="@FormatVersion(_gpo.Computer)" />
+                        <Field Label="User version"
+                               Value="@FormatVersion(_gpo.User)" />
+                        <Field Label="WMI filter" Value="@(_gpo.WmiFilter?.Name ?? "None")" />
+                        @if (_gpo.WmiFilter?.Description is { } wmiDescription)
+                        {
+                            <Field Label="Filter description" Value="@wmiDescription" />
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudText Typo="Typo.subtitle1" Class="mb-3">
+                    Links (@_gpo.Links.Count)
+                </MudText>
+
+                @if (_gpo.Links.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Class="edict-detail-label">
+                        This GPO is not linked anywhere, so it applies to nothing.
+                    </MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                        <thead>
+                            <tr>
+                                <th>Scope of management</th>
+                                <th>Type</th>
+                                <th>Order</th>
+                                <th>Link enabled</th>
+                                <th>Enforced</th>
+                                <th>Inheritance</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var link in _gpo.Links)
+                            {
+                                <tr>
+                                    <td>@link.SomPath</td>
+                                    <td>@SomText(link.SomType)</td>
+                                    <td>@link.Order</td>
+                                    <td>@YesNo(link.Enabled)</td>
+                                    <td>@YesNo(link.Enforced)</td>
+                                    <td>@(link.SomBlocksInheritance ? "Blocked at this container" : "Normal")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+
+                    <MudText Typo="Typo.caption" Class="edict-detail-label mt-2 d-block">
+                        Order 1 has the highest precedence.
+                    </MudText>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudText Typo="Typo.subtitle1" Class="mb-3">Security filtering</MudText>
+
+                @if (_gpo.PermissionError is { } permissionError)
+                {
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
+                        Permissions on this GPO could not be read, so who it applies to is unknown.
+                        <MudText Typo="Typo.caption" Class="d-block mt-1">@permissionError</MudText>
+                    </MudAlert>
+                }
+                else if (_gpo.SecurityFiltering.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Warning">
+                        No principal holds Apply on this GPO, so it applies to nothing.
+                    </MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                        <tbody>
+                            @foreach (var trustee in _gpo.SecurityFiltering)
+                            {
+                                <tr>
+                                    <td>@trustee.Name</td>
+                                    <td class="edict-detail-label">@(trustee.Sid ?? string.Empty)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudText Typo="Typo.subtitle1" Class="mb-3">All permissions</MudText>
+
+                @if (_gpo.Permissions.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Class="edict-detail-label">None readable.</MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                        <thead>
+                            <tr>
+                                <th>Trustee</th>
+                                <th>Permission</th>
+                                <th>Allow or deny</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var trustee in _gpo.Permissions)
+                            {
+                                <tr>
+                                    <td>@trustee.Name</td>
+                                    <td>@PermissionText(trustee.Permission)</td>
+                                    <td>@(trustee.Denied ? "Deny" : "Allow")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudPaper>
+        </MudItem>
+
+    </MudGrid>
+}
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private GpoInfo? _gpo;
+    private bool _loading = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        try
+        {
+            await Store.EnsureLoadedAsync();
+            _gpo = Store.Find(Id);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string FormatVersion(GpoVersion version) =>
+        version.InSync
+            ? version.DirectoryVersion.ToString()
+            : $"{version.DirectoryVersion} in the directory, {version.SysvolVersion} in SYSVOL";
+
+    private static string StatusText(GpoStatus status) => status switch
+    {
+        GpoStatus.AllSettingsEnabled => "Computer and user settings",
+        GpoStatus.UserSettingsDisabled => "Computer settings only",
+        GpoStatus.ComputerSettingsDisabled => "User settings only",
+        GpoStatus.AllSettingsDisabled => "All settings disabled",
+        _ => "Unknown",
+    };
+
+    private static string SomText(SomType type) => type switch
+    {
+        SomType.Domain => "Domain",
+        SomType.OrganizationalUnit => "OU",
+        SomType.Site => "Site",
+        _ => "Unknown",
+    };
+
+    private static string PermissionText(GpoPermission permission) => permission switch
+    {
+        GpoPermission.Read => "Read",
+        GpoPermission.Apply => "Read and apply",
+        GpoPermission.Edit => "Edit",
+        GpoPermission.EditDeleteModifySecurity => "Edit, delete, modify security",
+        _ => "Unknown",
+    };
+
+    private static string YesNo(bool value) => value ? "Yes" : "No";
+}

@@ -1,0 +1,12 @@
+html, body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+.edict-clickable-row {
+    cursor: pointer;
+}
+
+.edict-detail-label {
+    opacity: 0.7;
+}
