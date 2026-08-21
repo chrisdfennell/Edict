@@ -2,16 +2,39 @@
 @using Edict.Admx.Model
 @using Edict.Data
 @inject PolicyCatalogStore Store
+@inject Edict.Web.Services.PolicyEditSession Session
+@inject IDialogService Dialogs
 
 <PageTitle>@(_policy?.DisplayName ?? "Setting") — Edict</PageTitle>
 
-<MudButton StartIcon="@Icons.Material.Filled.ArrowBack"
-           Variant="Variant.Text"
-           Size="Size.Small"
-           Href="/catalog"
-           Class="mb-3">
-    Settings catalog
-</MudButton>
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudButton StartIcon="@Icons.Material.Filled.ArrowBack"
+               Variant="Variant.Text"
+               Size="Size.Small"
+               Href="/catalog">
+        Settings catalog
+    </MudButton>
+
+    <MudSpacer />
+
+    @if (_policy is not null)
+    {
+        @if (Session.ChangeSet.Contains(_policy.Id))
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Text">
+                In the change set
+            </MudChip>
+        }
+
+        <MudButton StartIcon="@Icons.Material.Filled.PlaylistAdd"
+                   Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Size="Size.Small"
+                   OnClick="StageAsync">
+            @(Session.ChangeSet.Contains(_policy.Id) ? "Change this setting" : "Configure this setting")
+        </MudButton>
+    }
+</MudStack>
 
 @if (_loading)
 {
@@ -242,4 +265,26 @@ else
 
     private static string DescribeValue(RegistryValue? value) =>
         value is null ? "Not stated in the definition" : value.ToString();
+
+    private async Task StageAsync()
+    {
+        if (_policy is null)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<StageSettingDialog>
+        {
+            { d => d.Policy, _policy },
+            { d => d.Existing, Session.ChangeSet.Get(_policy.Id)?.Selection },
+        };
+
+        var dialog = await Dialogs.ShowAsync<StageSettingDialog>(_policy.DisplayName, parameters);
+        var result = await dialog.Result;
+
+        if (result is { Canceled: false, Data: Edict.Policy.PolicySelection selection })
+        {
+            Session.Stage(_policy, selection);
+        }
+    }
 }

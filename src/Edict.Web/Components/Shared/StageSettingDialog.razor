@@ -1,0 +1,278 @@
+@using Edict.Admx.Model
+@using Edict.Policy
+@using Edict.Web.Services
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@Policy.DisplayName</MudText>
+        <MudText Typo="Typo.caption" Class="edict-detail-label">@Policy.CategoryPath</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        <MudRadioGroup T="PolicyState" Value="_state" ValueChanged="OnStateChanged" Class="mb-4">
+            <MudRadio T="PolicyState" Value="PolicyState.NotConfigured" Color="Color.Default">
+                Not configured
+                <MudText Typo="Typo.caption" Class="edict-detail-label d-block">
+                    Removes this setting's values. Leaves the policy alone.
+                </MudText>
+            </MudRadio>
+            <MudRadio T="PolicyState" Value="PolicyState.Enabled" Color="Color.Success">Enabled</MudRadio>
+            <MudRadio T="PolicyState" Value="PolicyState.Disabled" Color="Color.Warning">Disabled</MudRadio>
+        </MudRadioGroup>
+
+        @if (_state == PolicyState.Enabled && Policy.Elements.Count > 0)
+        {
+            <MudDivider Class="mb-4" />
+
+            @foreach (var element in Policy.Elements)
+            {
+                <div class="mb-4">
+                    @RenderElement(element)
+                </div>
+            }
+        }
+        else if (_state == PolicyState.Disabled && Policy.Elements.Count > 0)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-2">
+                This setting's options apply only when it is enabled, so they are not written.
+            </MudAlert>
+        }
+
+        @if (Policy.Class == PolicyClass.Both)
+        {
+            <MudDivider Class="my-4" />
+            <MudSelect T="PolicyHive" Value="_hive" ValueChanged="OnHiveChanged"
+                       Label="Configure under" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="PolicyHive" Value="PolicyHive.Machine">Computer configuration</MudSelectItem>
+                <MudSelectItem T="PolicyHive" Value="PolicyHive.User">User configuration</MudSelectItem>
+            </MudSelect>
+        }
+
+        @if (_problems.Count > 0)
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mt-4">
+                @foreach (var problem in _problems)
+                {
+                    <MudText Typo="Typo.body2">@problem</MudText>
+                }
+            </MudAlert>
+        }
+        else if (_preview.Count > 0)
+        {
+            <MudDivider Class="my-4" />
+            <MudText Typo="Typo.caption" Class="edict-detail-label d-block mb-1">
+                Writes @_preview.Count value(s):
+            </MudText>
+            @foreach (var entry in _preview)
+            {
+                <MudText Typo="Typo.caption" Class="d-block edict-detail-label">
+                    @entry.Key\@entry.ValueName = @entry.DescribeValue()
+                </MudText>
+            }
+        }
+        else if (_state == PolicyState.NotConfigured)
+        {
+            <MudText Typo="Typo.caption" Class="edict-detail-label d-block mt-4">
+                Removes any values this setting owns from the GPO.
+            </MudText>
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_problems.Count > 0)"
+                   OnClick="Add">
+            @(IsStaged ? "Update" : "Add to change set")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public PolicyDefinition Policy { get; set; } = null!;
+
+    [Parameter]
+    public PolicySelection? Existing { get; set; }
+
+    private PolicyState _state = PolicyState.Enabled;
+    private PolicyHive _hive = PolicyHive.Machine;
+    private readonly Dictionary<string, string?> _values = [];
+
+    private IReadOnlyList<RegistryPolEntry> _preview = [];
+    private IReadOnlyList<string> _problems = [];
+
+    private bool IsStaged => Existing is not null;
+
+    protected override void OnInitialized()
+    {
+        _hive = Policy.Class == PolicyClass.User ? PolicyHive.User : PolicyHive.Machine;
+
+        if (Existing is not null)
+        {
+            _state = Existing.State;
+            _hive = Existing.Hive;
+
+            foreach (var (id, value) in Existing.ElementValues)
+            {
+                _values[id] = value;
+            }
+        }
+
+        // Prefill from the ADML presentation, so a numeric input starts where GPMC
+        // would start it rather than empty.
+        foreach (var element in Policy.Elements)
+        {
+            if (!_values.ContainsKey(element.Id) && element.DefaultValue is { Length: > 0 } fallback)
+            {
+                _values[element.Id] = NormaliseDefault(element, fallback);
+            }
+        }
+
+        Recompute();
+    }
+
+    private static string NormaliseDefault(PolicyElement element, string value) => element.Kind switch
+    {
+        // dropdownList records defaultItem as an index, which is what the emitter
+        // expects anyway.
+        PolicyElementKind.Enum => value,
+        PolicyElementKind.Boolean => bool.TryParse(value, out var b) ? b.ToString().ToLowerInvariant() : "false",
+        _ => value,
+    };
+
+    private void OnStateChanged(PolicyState state)
+    {
+        _state = state;
+        Recompute();
+    }
+
+    private void OnHiveChanged(PolicyHive hive)
+    {
+        _hive = hive;
+        Recompute();
+    }
+
+    private void OnValueChanged(string elementId, string? value)
+    {
+        _values[elementId] = value;
+        Recompute();
+    }
+
+    private void Recompute()
+    {
+        var result = PolicyValueEmitter.Emit(Policy, Build());
+
+        _preview = result.Entries;
+        _problems = result.Problems;
+    }
+
+    private PolicySelection Build() =>
+        new(Policy.Id, _state, _hive, new Dictionary<string, string?>(_values));
+
+    private void Add() => Dialog.Close(DialogResult.Ok(Build()));
+
+    private void Cancel() => Dialog.Cancel();
+
+    private RenderFragment RenderElement(PolicyElement element) => builder =>
+    {
+        var label = element.Label ?? element.Id;
+        var value = _values.GetValueOrDefault(element.Id);
+        var sequence = 0;
+
+        switch (element.Kind)
+        {
+            case PolicyElementKind.Boolean:
+                builder.OpenComponent<MudCheckBox<bool>>(sequence++);
+                builder.AddAttribute(sequence++, "Value", bool.TryParse(value, out var ticked) && ticked);
+                builder.AddAttribute(sequence++, "Label", label);
+                builder.AddAttribute(sequence++, "ValueChanged",
+                    EventCallback.Factory.Create<bool>(this,
+                        v => OnValueChanged(element.Id, v.ToString().ToLowerInvariant())));
+                builder.CloseComponent();
+                break;
+
+            case PolicyElementKind.Enum:
+                builder.OpenComponent<MudSelect<string>>(sequence++);
+                builder.AddAttribute(sequence++, "Value", value);
+                builder.AddAttribute(sequence++, "Label", label);
+                builder.AddAttribute(sequence++, "Variant", Variant.Outlined);
+                builder.AddAttribute(sequence++, "Margin", Margin.Dense);
+                builder.AddAttribute(sequence++, "ValueChanged",
+                    EventCallback.Factory.Create<string>(this, v => OnValueChanged(element.Id, v)));
+                builder.AddAttribute(sequence++, "ChildContent", (RenderFragment)(inner =>
+                {
+                    var i = 0;
+                    var optionSequence = 0;
+
+                    foreach (var option in element.Options)
+                    {
+                        var index = i++;
+                        inner.OpenComponent<MudSelectItem<string>>(optionSequence++);
+                        inner.AddAttribute(optionSequence++, "Value", index.ToString());
+                        inner.AddAttribute(optionSequence++, "ChildContent",
+                            (RenderFragment)(text => text.AddContent(0, option.DisplayName)));
+                        inner.CloseComponent();
+                    }
+                }));
+                builder.CloseComponent();
+                break;
+
+            case PolicyElementKind.MultiText:
+            case PolicyElementKind.List:
+                builder.OpenComponent<MudTextField<string>>(sequence++);
+                builder.AddAttribute(sequence++, "Value", value);
+                builder.AddAttribute(sequence++, "Label", label);
+                builder.AddAttribute(sequence++, "Lines", 4);
+                builder.AddAttribute(sequence++, "Variant", Variant.Outlined);
+                builder.AddAttribute(sequence++, "Margin", Margin.Dense);
+                builder.AddAttribute(sequence++, "HelperText",
+                    element is { Kind: PolicyElementKind.List, ExplicitValue: true }
+                        ? "One per line, as name=value"
+                        : "One per line");
+                builder.AddAttribute(sequence++, "ValueChanged",
+                    EventCallback.Factory.Create<string>(this, v => OnValueChanged(element.Id, v)));
+                builder.CloseComponent();
+                break;
+
+            default:
+                builder.OpenComponent<MudTextField<string>>(sequence++);
+                builder.AddAttribute(sequence++, "Value", value);
+                builder.AddAttribute(sequence++, "Label", label);
+                builder.AddAttribute(sequence++, "Variant", Variant.Outlined);
+                builder.AddAttribute(sequence++, "Margin", Margin.Dense);
+                builder.AddAttribute(sequence++, "Required", element.Required);
+                builder.AddAttribute(sequence++, "HelperText", DescribeConstraints(element));
+                builder.AddAttribute(sequence++, "ValueChanged",
+                    EventCallback.Factory.Create<string>(this, v => OnValueChanged(element.Id, v)));
+                builder.CloseComponent();
+                break;
+        }
+    };
+
+    private static string? DescribeConstraints(PolicyElement element)
+    {
+        var parts = new List<string>();
+
+        if (element.MinValue is not null || element.MaxValue is not null)
+        {
+            parts.Add($"{element.MinValue ?? 0} to {element.MaxValue ?? long.MaxValue}");
+        }
+
+        if (element.MaxLength is { } maxLength)
+        {
+            parts.Add($"up to {maxLength} characters");
+        }
+
+        if (element.Required)
+        {
+            parts.Add("required");
+        }
+
+        return parts.Count == 0 ? null : string.Join(", ", parts);
+    }
+}

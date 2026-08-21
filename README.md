@@ -4,10 +4,15 @@ A Group Policy authoring tool for a single domain administrator. Finds settings,
 shows what a GPO actually does, and applies repeatable configuration — the parts
 of GPMC that are hostile to use.
 
-**Slices 1 to 3.** A read-only GPO inventory, a searchable catalog of
-Administrative Template settings, and a write path that is **verified end to end
-against a live domain** but **not yet reachable from the web UI** — nothing you
-can click changes anything.
+**Slices 1 to 4.** A read-only GPO inventory, a searchable catalog of
+Administrative Template settings, and an editing UI that can create and modify
+GPOs — Administrative Templates only.
+
+**Writes are reachable from the UI.** Every one is preceded by an automatic
+backup and requires a previewed diff to be confirmed; the result is read back and
+compared against what was intended, and a mismatch is a loud failure rather than
+a warning. There is no code path that applies a change without first preparing
+and showing one.
 
 The write path can only be exercised deliberately, through
 `Edict.Web.exe verify`, which acts solely on throwaway `EDICT-TEST-` GPOs that

@@ -1,0 +1,443 @@
+@page "/changes"
+@using Edict.Admx.Model
+@using Edict.GroupPolicy
+@using Edict.Policy
+@using Edict.Web.Services
+@implements IDisposable
+@inject PolicyEditSession Session
+@inject GpoWriteService Writes
+@inject GpoInventoryStore Inventory
+@inject Edict.Data.PolicyCatalogStore Catalog
+@inject IDialogService Dialogs
+@inject NavigationManager Navigation
+
+<PageTitle>Change set — Edict</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+    <MudText Typo="Typo.h5" HtmlTag="h1">Change set</MudText>
+    <MudSpacer />
+
+    @if (!Session.ChangeSet.IsEmpty)
+    {
+        <MudButton StartIcon="@Icons.Material.Filled.DeleteSweep"
+                   Variant="Variant.Text"
+                   Size="Size.Small"
+                   OnClick="Discard">
+            Discard
+        </MudButton>
+    }
+</MudStack>
+
+@if (Session.LastResult is { } applied)
+{
+    <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Class="mb-4">
+        <MudText Typo="Typo.subtitle2">
+            Applied @applied.Applied.Count change(s) to '@applied.GpoDisplayName'
+        </MudText>
+        <MudText Typo="Typo.body2">
+            The result was read back and matches what was intended.
+            The pre-write backup is at <code>@applied.BackupBefore.Path</code>.
+        </MudText>
+        <MudButton Variant="Variant.Text" Size="Size.Small" Class="mt-2"
+                   Href="@($"/gpos/{applied.GpoId}")">
+            Open the GPO
+        </MudButton>
+    </MudAlert>
+}
+
+@if (Session.LastError is { } error)
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-4">
+        <MudText Typo="Typo.subtitle2">The change was not applied</MudText>
+        <MudText Typo="Typo.body2" Style="white-space: pre-wrap;">@error.Message</MudText>
+
+        @if (error is PolicyVerificationException verification)
+        {
+            <MudText Typo="Typo.body2" Class="mt-2">Differences found when reading it back:</MudText>
+            @foreach (var difference in verification.Differences)
+            {
+                <MudText Typo="Typo.caption" Class="d-block edict-detail-label">@difference.Describe()</MudText>
+            }
+        }
+    </MudAlert>
+}
+
+@* --- 1. Where it goes ---------------------------------------------------- *@
+
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <MudText Typo="Typo.subtitle1" Class="mb-3">1. Which GPO</MudText>
+
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="4">
+            <MudSelect T="string" Value="@_targetMode" ValueChanged="OnTargetModeChanged"
+                       Label="Apply to" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="string" Value="@("existing")">An existing GPO</MudSelectItem>
+                <MudSelectItem T="string" Value="@("new")">A new GPO</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+
+        @if (_targetMode == "existing")
+        {
+            <MudItem xs="12" md="8">
+                <MudSelect T="Guid?" Value="@_existingGpoId" ValueChanged="OnExistingChanged"
+                           Label="GPO" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var gpo in Inventory.Inventory?.Gpos ?? [])
+                    {
+                        <MudSelectItem T="Guid?" Value="@gpo.Id">@gpo.DisplayName</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+        }
+        else
+        {
+            <MudItem xs="12" md="8">
+                <MudTextField T="string" Value="@_newName" ValueChanged="OnNewNameChanged"
+                              Label="Name for the new GPO" Variant="Variant.Outlined"
+                              Margin="Margin.Dense" Immediate="true" DebounceInterval="300"
+                              HelperText="It is created unlinked, so it applies to nothing until you link it." />
+            </MudItem>
+        }
+    </MudGrid>
+</MudPaper>
+
+@* --- 2. What changes ----------------------------------------------------- *@
+
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudText Typo="Typo.subtitle1">2. Settings (@Session.ChangeSet.Count)</MudText>
+        <MudSpacer />
+        <MudButton StartIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined"
+                   Size="Size.Small" Href="/catalog">
+            Find settings
+        </MudButton>
+    </MudStack>
+
+    @if (Session.ChangeSet.IsEmpty)
+    {
+        <MudText Typo="Typo.body2" Class="edict-detail-label">
+            Nothing staged yet. Search the settings catalog and add settings from there.
+        </MudText>
+    }
+    else
+    {
+        <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+            <thead>
+                <tr>
+                    <th>Setting</th>
+                    <th style="width: 10rem;">State</th>
+                    <th style="width: 9rem;">Side</th>
+                    <th style="width: 8rem;"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var (policy, selection) in Session.ChangeSet.Staged.OrderBy(s => s.Policy.DisplayName))
+                {
+                    <tr>
+                        <td>
+                            <MudText Typo="Typo.body2">@policy.DisplayName</MudText>
+                            <MudText Typo="Typo.caption" Class="edict-detail-label">@policy.CategoryPath</MudText>
+                        </td>
+                        <td>
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                     Color="@StateColour(selection.State)">
+                                @StateText(selection.State)
+                            </MudChip>
+                        </td>
+                        <td>
+                            <MudText Typo="Typo.caption">
+                                @(selection.Hive == PolicyHive.Machine ? "Computer" : "User")
+                            </MudText>
+                        </td>
+                        <td>
+                            <MudButton Size="Size.Small" Variant="Variant.Text"
+                                       OnClick="@(() => EditAsync(policy, selection))">
+                                Edit
+                            </MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                       OnClick="@(() => Session.Unstage(policy.Id))">
+                                Remove
+                            </MudButton>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    }
+</MudPaper>
+
+@* --- 3. Preview ---------------------------------------------------------- *@
+
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudText Typo="Typo.subtitle1">3. Preview</MudText>
+        <MudSpacer />
+        <MudButton StartIcon="@Icons.Material.Filled.Visibility"
+                   Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Size="Size.Small"
+                   Disabled="@(!Session.HasWork || _busy)"
+                   OnClick="PreviewAsync">
+            @(_busy ? "Working…" : "Preview changes")
+        </MudButton>
+    </MudStack>
+
+    @if (_busy)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+    }
+
+    <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+        Previewing backs the GPO up first. Nothing else is written until you confirm.
+    </MudText>
+
+    @if (Session.Pending is { } pending)
+    {
+        @if (pending.Problems.Count > 0)
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-3">
+                <MudText Typo="Typo.subtitle2">
+                    @pending.Problems.Count problem(s) must be fixed before this can be applied
+                </MudText>
+                @foreach (var problem in pending.Problems)
+                {
+                    <MudText Typo="Typo.body2">@problem</MudText>
+                }
+            </MudAlert>
+        }
+        else if (pending.IsNoOp)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-3">
+                '@pending.GpoDisplayName' already matches this change set. Nothing would be written.
+            </MudAlert>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mb-2">
+                @pending.Changes.Count change(s) to <strong>@pending.GpoDisplayName</strong>
+            </MudText>
+
+            <MudSimpleTable Dense="true" Elevation="0" Striped="true" Class="mb-3">
+                <thead>
+                    <tr>
+                        <th style="width: 6rem;"></th>
+                        <th style="width: 6rem;">Side</th>
+                        <th>Registry value</th>
+                        <th>Was</th>
+                        <th>Becomes</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var change in pending.Changes)
+                    {
+                        <tr>
+                            <td>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                         Color="@ChangeColour(change.Kind)">
+                                    @ChangeText(change.Kind)
+                                </MudChip>
+                            </td>
+                            <td>
+                                <MudText Typo="Typo.caption">
+                                    @(change.Hive == PolicyHive.Machine ? "Computer" : "User")
+                                </MudText>
+                            </td>
+                            <td>
+                                <MudText Typo="Typo.caption">@change.Key\@change.ValueName</MudText>
+                            </td>
+                            <td>
+                                <MudText Typo="Typo.caption" Class="edict-detail-label">
+                                    @(change.Before?.DescribeValue() ?? "—")
+                                </MudText>
+                            </td>
+                            <td>
+                                <MudText Typo="Typo.caption">
+                                    @(change.After?.DescribeValue() ?? "removed")
+                                </MudText>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+
+            <MudText Typo="Typo.caption" Class="edict-detail-label d-block mb-3">
+                Backed up to <code>@pending.Backup.Path</code> before anything is written.
+            </MudText>
+
+            <MudButton StartIcon="@Icons.Material.Filled.Publish"
+                       Variant="Variant.Filled"
+                       Color="Color.Warning"
+                       Disabled="@_busy"
+                       OnClick="ApplyAsync">
+                Apply to @pending.GpoDisplayName
+            </MudButton>
+        }
+    }
+</MudPaper>
+
+@code {
+    private string _targetMode = "existing";
+    private Guid? _existingGpoId;
+    private string _newName = string.Empty;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += OnSessionChanged;
+
+        await Inventory.EnsureLoadedAsync();
+
+        if (Session.Target is { } target)
+        {
+            _targetMode = target.IsNew ? "new" : "existing";
+            _existingGpoId = target.GpoId;
+            _newName = target.IsNew ? target.DisplayName : string.Empty;
+        }
+    }
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
+
+    private void OnSessionChanged() => InvokeAsync(StateHasChanged);
+
+    private void OnTargetModeChanged(string mode)
+    {
+        _targetMode = mode;
+        UpdateTarget();
+    }
+
+    private void OnExistingChanged(Guid? id)
+    {
+        _existingGpoId = id;
+        UpdateTarget();
+    }
+
+    private void OnNewNameChanged(string name)
+    {
+        _newName = name;
+        UpdateTarget();
+    }
+
+    private void UpdateTarget()
+    {
+        if (_targetMode == "new")
+        {
+            Session.SetTarget(string.IsNullOrWhiteSpace(_newName) ? null : EditTarget.New(_newName.Trim()));
+            return;
+        }
+
+        var gpo = Inventory.Inventory?.Gpos.FirstOrDefault(g => g.Id == _existingGpoId);
+
+        Session.SetTarget(gpo is null ? null : EditTarget.Existing(gpo.Id, gpo.DisplayName));
+    }
+
+    private async Task EditAsync(PolicyDefinition policy, PolicySelection selection)
+    {
+        var parameters = new DialogParameters<StageSettingDialog>
+        {
+            { d => d.Policy, policy },
+            { d => d.Existing, selection },
+        };
+
+        var dialog = await Dialogs.ShowAsync<StageSettingDialog>(policy.DisplayName, parameters);
+        var result = await dialog.Result;
+
+        if (result is { Canceled: false, Data: PolicySelection updated })
+        {
+            Session.Stage(policy, updated);
+        }
+    }
+
+    private void Discard() => Session.Clear();
+
+    private async Task PreviewAsync()
+    {
+        if (Session.Target is not { } target)
+        {
+            return;
+        }
+
+        _busy = true;
+
+        try
+        {
+            var pending = target.IsNew
+                ? await Writes.PrepareNewFromChangeSetAsync(target.DisplayName, Session.ChangeSet)
+                : await Writes.PrepareChangeSetAsync(target.GpoId!.Value, target.DisplayName, Session.ChangeSet);
+
+            Session.SetPending(pending);
+
+            // Creating a new GPO makes it real, so the target now refers to it.
+            if (target.IsNew)
+            {
+                Session.SetTarget(EditTarget.Existing(pending.GpoId, pending.GpoDisplayName));
+                Session.SetPending(pending);
+                _targetMode = "existing";
+                _existingGpoId = pending.GpoId;
+
+                await Inventory.RefreshAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Session.SetError(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ApplyAsync()
+    {
+        if (Session.Pending is not { } pending)
+        {
+            return;
+        }
+
+        _busy = true;
+
+        try
+        {
+            var result = await Writes.ApplyAsync(pending);
+
+            Session.SetResult(result);
+
+            await Inventory.RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Session.SetError(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string StateText(PolicyState state) => state switch
+    {
+        PolicyState.Enabled => "Enabled",
+        PolicyState.Disabled => "Disabled",
+        _ => "Not configured",
+    };
+
+    private static Color StateColour(PolicyState state) => state switch
+    {
+        PolicyState.Enabled => Color.Success,
+        PolicyState.Disabled => Color.Warning,
+        _ => Color.Default,
+    };
+
+    private static string ChangeText(PolicyChangeKind kind) => kind switch
+    {
+        PolicyChangeKind.Added => "Add",
+        PolicyChangeKind.Removed => "Remove",
+        _ => "Change",
+    };
+
+    private static Color ChangeColour(PolicyChangeKind kind) => kind switch
+    {
+        PolicyChangeKind.Added => Color.Success,
+        PolicyChangeKind.Removed => Color.Error,
+        _ => Color.Info,
+    };
+}

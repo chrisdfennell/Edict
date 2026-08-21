@@ -1,4 +1,6 @@
 @inherits LayoutComponentBase
+@implements IDisposable
+@inject Edict.Web.Services.PolicyEditSession Session
 
 <MudThemeProvider IsDarkMode="true" />
 <MudPopoverProvider />
@@ -15,6 +17,17 @@
 
         <MudButton Href="/catalog" Variant="Variant.Text" Color="Color.Inherit">
             Settings catalog
+        </MudButton>
+
+        <MudButton Href="/changes" Variant="Variant.Text" Color="Color.Inherit">
+            Change set
+            @if (Session.ChangeSet.Count > 0)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning"
+                         Variant="Variant.Filled" Class="ml-2">
+                    @Session.ChangeSet.Count
+                </MudChip>
+            }
         </MudButton>
 
         <MudSpacer />
@@ -46,6 +59,12 @@
 </MudLayout>
 
 @code {
+    protected override void OnInitialized() => Session.Changed += OnSessionChanged;
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
+
+    private void OnSessionChanged() => InvokeAsync(StateHasChanged);
+
     // Stamped by publish.ps1 with the git commit, so what is running on the domain
     // controller can be matched back to a commit without guessing.
     private static readonly string BuildStamp =

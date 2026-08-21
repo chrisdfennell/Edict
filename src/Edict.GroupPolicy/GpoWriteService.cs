@@ -42,8 +42,17 @@ public sealed record PendingPolicyWrite
 
     public required IReadOnlyList<PolicyChange> Changes { get; init; }
 
+    /// <summary>
+    /// Anything that makes this write unsafe to apply — a required value missing,
+    /// two settings disagreeing, a policy no longer in the catalog. A write with
+    /// problems is refused rather than partly applied.
+    /// </summary>
+    public IReadOnlyList<string> Problems { get; init; } = [];
+
     /// <summary>True when the GPO already matches what was asked for.</summary>
     public bool IsNoOp => Changes.Count == 0;
+
+    public bool CanApply => Problems.Count == 0;
 }
 
 public sealed record PolicyWriteResult(
@@ -143,6 +152,86 @@ public sealed class GpoWriteService
     }
 
     /// <summary>
+    /// Prepares a write from a change set, which needs the GPO's current contents
+    /// before the desired state can be composed — an import replaces rather than
+    /// merges, so the desired state is the whole of what the GPO should contain.
+    /// </summary>
+    public async Task<PendingPolicyWrite> PrepareChangeSetAsync(
+        Guid gpoId,
+        string gpoDisplayName,
+        PolicyChangeSet changeSet,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(changeSet);
+
+        var seedPath = CreateWorkingFolder(gpoDisplayName, "before");
+
+        var backup = await _gateway
+            .BackupGpoAsync(gpoId, seedPath, $"Edict pre-write backup of '{gpoDisplayName}'", cancellationToken)
+            .ConfigureAwait(false);
+
+        var seed = GpoBackupFolder.Open(seedPath, backup.BackupId);
+
+        var current = AllHives.ToDictionary(
+            hive => hive,
+            hive => seed.ReadRegistry(hive));
+
+        var plan = changeSet.Plan(current);
+
+        var changes = new List<PolicyChange>();
+
+        foreach (var (hive, after) in plan.Desired)
+        {
+            changes.AddRange(RegistryPolDiff.Compare(current[hive], after, hive));
+        }
+
+        _logger.LogInformation(
+            "Prepared a change set of {SettingCount} setting(s) against '{DisplayName}': " +
+            "{ChangeCount} change(s), {ProblemCount} problem(s), backup {BackupId}",
+            changeSet.Count,
+            gpoDisplayName,
+            changes.Count,
+            plan.Problems.Count,
+            backup.BackupId);
+
+        return new PendingPolicyWrite
+        {
+            GpoId = gpoId,
+            GpoDisplayName = gpoDisplayName,
+            Backup = backup,
+            SeedPath = seedPath,
+            Desired = plan.Desired,
+            Changes = changes,
+            Problems = plan.Problems,
+        };
+    }
+
+    /// <summary>
+    /// Creates an empty, unlinked GPO and prepares a change set against it.
+    /// </summary>
+    public async Task<PendingPolicyWrite> PrepareNewFromChangeSetAsync(
+        string displayName,
+        PolicyChangeSet changeSet,
+        string? comment = null,
+        CancellationToken cancellationToken = default)
+    {
+        var created = await _gateway
+            .CreateGpoAsync(displayName, comment ?? "Created by Edict.", cancellationToken)
+            .ConfigureAwait(false);
+
+        try
+        {
+            return await PrepareChangeSetAsync(created.Id, created.DisplayName, changeSet, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            await TryRemoveAsync(created.Id, displayName).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Creates an empty, unlinked GPO and prepares a write against it.
     /// </summary>
     /// <remarks>
@@ -169,24 +258,7 @@ public sealed class GpoWriteService
         {
             // The GPO is unlinked and empty, so leaving it would be harmless but
             // untidy. Removing it keeps a failed create from accumulating clutter.
-            _logger.LogWarning(
-                "Preparing the write failed; removing the empty GPO '{DisplayName}' just created.",
-                displayName);
-
-            try
-            {
-                await _gateway.DeleteGpoAsync(created.Id, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception cleanupFailure)
-            {
-                _logger.LogError(
-                    cleanupFailure,
-                    "Could not remove '{DisplayName}' ({Id}). It is unlinked and empty, so it applies " +
-                    "to nothing, but it should be deleted by hand.",
-                    displayName,
-                    created.Id);
-            }
-
+            await TryRemoveAsync(created.Id, displayName).ConfigureAwait(false);
             throw;
         }
     }
@@ -199,6 +271,14 @@ public sealed class GpoWriteService
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pending);
+
+        if (!pending.CanApply)
+        {
+            throw new InvalidOperationException(
+                $"'{pending.GpoDisplayName}' cannot be written because the change set has " +
+                $"{pending.Problems.Count} unresolved problem(s): " +
+                string.Join("; ", pending.Problems));
+        }
 
         if (pending.IsNoOp)
         {
@@ -287,6 +367,31 @@ public sealed class GpoWriteService
             $"{differences.Count} difference(s) remain. The GPO may be partly changed. " +
             $"The pre-write backup is at '{pending.SeedPath}' and can be restored.",
             differences);
+    }
+
+    /// <summary>
+    /// Removes a GPO created moments ago whose write could not be prepared. It is
+    /// unlinked and empty, so leaving it would be harmless but untidy.
+    /// </summary>
+    private async Task TryRemoveAsync(Guid gpoId, string displayName)
+    {
+        _logger.LogWarning(
+            "Preparing the write failed; removing the empty GPO '{DisplayName}' just created.",
+            displayName);
+
+        try
+        {
+            await _gateway.DeleteGpoAsync(gpoId, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception failure)
+        {
+            _logger.LogError(
+                failure,
+                "Could not remove '{DisplayName}' ({Id}). It is unlinked and empty, so it applies " +
+                "to nothing, but it should be deleted by hand.",
+                displayName,
+                gpoId);
+        }
     }
 
     private static readonly PolicyHive[] AllHives = [PolicyHive.Machine, PolicyHive.User];
