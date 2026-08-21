@@ -1,0 +1,124 @@
+{
+  "ok": true,
+  "data": {
+    "domain": "contoso.com",
+    "gpos": [
+      {
+        "id": "31b2f340-016d-11d2-945f-00c04fb984f9",
+        "displayName": "Default Domain Policy",
+        "description": null,
+        "owner": "CONTOSO\\Domain Admins",
+        "domainName": "contoso.com",
+        "creationTime": "2019-04-02T10:15:00.0000000-05:00",
+        "modificationTime": "2024-11-18T09:02:11.0000000-06:00",
+        "gpoStatus": "AllSettingsEnabled",
+        "computerDsVersion": 12,
+        "computerSysvolVersion": 12,
+        "userDsVersion": 3,
+        "userSysvolVersion": 3,
+        "wmiFilterName": null,
+        "wmiFilterDescription": null,
+        "permissions": [
+          { "trustee": "Authenticated Users", "sid": "S-1-5-11", "permission": "GpoApply", "denied": false },
+          { "trustee": "Domain Admins", "sid": "S-1-5-21-1-2-3-512", "permission": "GpoEditDeleteModifySecurity", "denied": false },
+          { "trustee": "ENTERPRISE DOMAIN CONTROLLERS", "sid": "S-1-5-9", "permission": "GpoRead", "denied": false }
+        ],
+        "permissionError": null
+      },
+      {
+        "id": "a1111111-1111-1111-1111-111111111111",
+        "displayName": "Workstation Baseline",
+        "description": "Baseline workstation lockdown",
+        "owner": "CONTOSO\\Domain Admins",
+        "domainName": "contoso.com",
+        "creationTime": "2023-01-09T14:00:00.0000000-06:00",
+        "modificationTime": "2025-06-30T16:45:02.0000000-05:00",
+        "gpoStatus": "UserSettingsDisabled",
+        "computerDsVersion": 41,
+        "computerSysvolVersion": 41,
+        "userDsVersion": 0,
+        "userSysvolVersion": 0,
+        "wmiFilterName": null,
+        "wmiFilterDescription": null,
+        "permissions": [
+          { "trustee": "Workstations", "sid": "S-1-5-21-1-2-3-1105", "permission": "GpoApply", "denied": false },
+          { "trustee": "Contractors", "sid": "S-1-5-21-1-2-3-1180", "permission": "GpoApply", "denied": true }
+        ],
+        "permissionError": null
+      },
+      {
+        "id": "b2222222-2222-2222-2222-222222222222",
+        "displayName": "RDP Hardening",
+        "description": null,
+        "owner": "CONTOSO\\gpoadmin",
+        "domainName": "contoso.com",
+        "creationTime": "2025-02-14T08:30:00.0000000-06:00",
+        "modificationTime": "2025-02-14T08:41:19.0000000-06:00",
+        "gpoStatus": "AllSettingsEnabled",
+        "computerDsVersion": 7,
+        "computerSysvolVersion": 6,
+        "userDsVersion": 0,
+        "userSysvolVersion": 0,
+        "wmiFilterName": "Windows 11 only",
+        "wmiFilterDescription": "Targets Windows 11 workstations",
+        "permissions": [],
+        "permissionError": "Access is denied. (Exception from HRESULT: 0x80070005)"
+      },
+      {
+        "id": "d4444444-4444-4444-4444-444444444444",
+        "displayName": "Unlinked Draft",
+        "description": null,
+        "owner": "CONTOSO\\gpoadmin",
+        "domainName": "contoso.com",
+        "creationTime": "2026-08-01T11:00:00.0000000-05:00",
+        "modificationTime": "2026-08-01T11:00:00.0000000-05:00",
+        "gpoStatus": "AllSettingsDisabled",
+        "computerDsVersion": 0,
+        "computerSysvolVersion": 0,
+        "userDsVersion": 0,
+        "userSysvolVersion": 0,
+        "wmiFilterName": null,
+        "wmiFilterDescription": null,
+        "permissions": [
+          { "trustee": "Authenticated Users", "sid": "S-1-5-11", "permission": "GpoRead", "denied": false }
+        ],
+        "permissionError": null
+      }
+    ],
+    "soms": [
+      {
+        "distinguishedName": "DC=contoso,DC=com",
+        "name": "contoso.com",
+        "canonicalName": "contoso.com",
+        "gpLink": "[LDAP://cn={31B2F340-016D-11D2-945F-00C04FB984F9},cn=policies,cn=system,DC=contoso,DC=com;0]",
+        "blocksInheritance": false,
+        "type": "Domain"
+      },
+      {
+        "distinguishedName": "OU=Workstations,DC=contoso,DC=com",
+        "name": "Workstations",
+        "canonicalName": "contoso.com/Workstations",
+        "gpLink": "[LDAP://cn={C3333333-3333-3333-3333-333333333333},cn=policies,cn=system,DC=contoso,DC=com;1][LDAP://cn={B2222222-2222-2222-2222-222222222222},cn=policies,cn=system,DC=contoso,DC=com;2][LDAP://cn={A1111111-1111-1111-1111-111111111111},cn=policies,cn=system,DC=contoso,DC=com;0]",
+        "blocksInheritance": true,
+        "type": "OrganizationalUnit"
+      },
+      {
+        "distinguishedName": "OU=Servers,DC=contoso,DC=com",
+        "name": "Servers",
+        "canonicalName": "contoso.com/Servers",
+        "gpLink": "[LDAP://cn={A1111111-1111-1111-1111-111111111111},cn=policies,cn=system,DC=contoso,DC=com;0][this is not a link]",
+        "blocksInheritance": false,
+        "type": "OrganizationalUnit"
+      },
+      {
+        "distinguishedName": "CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=contoso,DC=com",
+        "name": "Default-First-Site-Name",
+        "canonicalName": "contoso.com/Configuration/Sites/Default-First-Site-Name",
+        "gpLink": "[LDAP://cn={A1111111-1111-1111-1111-111111111111},cn=policies,cn=system,DC=contoso,DC=com;0]",
+        "blocksInheritance": false,
+        "type": "Site"
+      }
+    ],
+    "somErrors": []
+  }
+}
