@@ -29,6 +29,37 @@ function Out-Failure {
     exit 1
 }
 
+function Get-FirstProperty {
+    # The objects the GroupPolicy cmdlets return are not documented property by
+    # property, and the names differ between Windows versions. Reading them
+    # defensively is the difference between a clear failure and
+    # "You cannot call a method on a null-valued expression".
+    param($Object, [string[]] $Names)
+
+    if ($null -eq $Object) { return $null }
+
+    foreach ($name in $Names) {
+        $property = $Object.PSObject.Properties[$name]
+        if ($property -and $null -ne $property.Value) {
+            return $property.Value
+        }
+    }
+
+    return $null
+}
+
+function Get-PropertyNames {
+    param($Object)
+    if ($null -eq $Object) { return '(null)' }
+    return (($Object.PSObject.Properties | ForEach-Object { $_.Name }) -join ', ')
+}
+
+function Format-Timestamp {
+    param($Value)
+    if ($null -eq $Value) { return (Get-Date).ToUniversalTime().ToString('o') }
+    try { return ([datetime]$Value).ToString('o') } catch { return (Get-Date).ToUniversalTime().ToString('o') }
+}
+
 try {
     if (-not (Get-Module -ListAvailable -Name GroupPolicy)) {
         Out-Failure -Category 'ModuleMissing' -Message 'The GroupPolicy PowerShell module is not installed on this machine.'
@@ -53,14 +84,29 @@ try {
 
             $result = Backup-GPO @arguments
 
+            $resultBackupId = Get-FirstProperty $result @('Id', 'BackupId')
+
+            if ($null -eq $resultBackupId) {
+                Out-Failure -Category 'UnexpectedOutput' `
+                    -Message 'Backup-GPO returned an object with no backup identifier.' `
+                    -Detail "Available properties: $(Get-PropertyNames $result)"
+            }
+
+            # Not falling back to the backup id for gpoId: they are different things,
+            # and the caller already knows which GPO it asked for.
+            $resultGpoId = Get-FirstProperty $result @('GpoId')
+            $resultName = Get-FirstProperty $result @('DisplayName', 'GpoDisplayName')
+            $resultDirectory = Get-FirstProperty $result @('BackupDirectory', 'Path', 'Directory')
+            $resultTime = Get-FirstProperty $result @('Timestamp', 'CreationTime', 'BackupTime', 'Time')
+
             Out-Envelope @{
                 ok   = $true
                 data = @{
-                    backupId       = $result.Id.ToString()
-                    gpoId          = $result.GpoId.ToString()
-                    gpoDisplayName = [string]$result.DisplayName
-                    path           = [string]$result.BackupDirectory
-                    takenAt        = $result.Timestamp.ToString('o')
+                    backupId       = [string]$resultBackupId
+                    gpoId          = $(if ($resultGpoId) { [string]$resultGpoId } else { $null })
+                    gpoDisplayName = $(if ($resultName) { [string]$resultName } else { $null })
+                    path           = $(if ($resultDirectory) { [string]$resultDirectory } else { $Path })
+                    takenAt        = Format-Timestamp $resultTime
                 }
             }
         }
@@ -73,6 +119,12 @@ try {
             if (-not [string]::IsNullOrWhiteSpace($Comment)) { $arguments['Comment'] = $Comment }
 
             $gpo = New-GPO @arguments
+
+            if ($null -eq (Get-FirstProperty $gpo @('Id'))) {
+                Out-Failure -Category 'UnexpectedOutput' `
+                    -Message 'New-GPO returned an object with no identifier.' `
+                    -Detail "Available properties: $(Get-PropertyNames $gpo)"
+            }
 
             Out-Envelope @{
                 ok   = $true
@@ -113,8 +165,8 @@ try {
             Out-Envelope @{
                 ok   = $true
                 data = @{
-                    id          = $result.Id.ToString()
-                    displayName = [string]$result.DisplayName
+                    id          = [string](Get-FirstProperty $result @('Id'))
+                    displayName = [string](Get-FirstProperty $result @('DisplayName'))
                 }
             }
         }

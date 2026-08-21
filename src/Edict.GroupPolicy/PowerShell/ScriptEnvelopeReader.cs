@@ -62,6 +62,8 @@ internal static class ScriptEnvelopeReader
             "ModuleMissing" => GroupPolicyErrorCategory.ModuleMissing,
             "DomainUnavailable" => GroupPolicyErrorCategory.DomainUnavailable,
             "AccessDenied" => GroupPolicyErrorCategory.AccessDenied,
+            "UnexpectedOutput" => GroupPolicyErrorCategory.UnexpectedOutput,
+            "Timeout" => GroupPolicyErrorCategory.Timeout,
             _ => GroupPolicyErrorCategory.Unknown,
         };
 
