@@ -48,9 +48,32 @@ through verbatim.
 This makes the mandatory pre-write backup do double duty: restore point and
 base layer.
 
-**UNVERIFIED.** The replace-vs-merge behaviour, and whether `Import-GPO` prunes
-extension GUIDs for CSEs absent from the backup, are to be confirmed empirically
-in a lab GPO during Slice 3 before we depend on either.
+**VERIFIED** by experiment against a live domain (`tools\Test-ImportSemantics.ps1`).
+A source GPO containing only `ValueA` was backed up and imported into a target
+containing `ValueA` and `ValueB`. Afterwards the target contained `ValueA` alone:
+
+```
+Target now contains:
+  ValueA = 1
+ValueB IS GONE   ->  Import-GPO REPLACES the target's settings.
+```
+
+So import replaces, and the seed-and-mutate design is load-bearing rather than
+merely tidy. Changing one setting genuinely does require reconstructing the whole
+of a GPO's contents.
+
+One consequence is better than expected. Because the seed is a *complete* backup
+of the target taken moments earlier, every payload the target had is present in
+the folder we import — whatever the CSE. That means the design is correct whether
+import replaces per-CSE or wholesale, and we do not have to know which. The
+remaining risk is not in the semantics but in the copying: anything we fail to
+carry from the seed is destroyed. That is why the hidden files in D21 matter, and
+why the copy is validated before an import is attempted.
+
+Still unconfirmed, and to be settled before Edict may write to a GPO that is not
+`EDICT-TEST-`: whether importing a backup whose `registry.pol` is the only payload
+prunes the extension GUIDs of other CSEs. Setting a security setting needs GPMC
+rather than a cmdlet, so this requires a manual step.
 
 ## D3 — Import does not carry GPO-object-level state
 
@@ -389,7 +412,8 @@ memory. The structure is:
 <path>\{backup-id}kupInfo.xml                            (hidden)
 <path>\{backup-id}\gpreport.xml
 <path>\{backup-id}\DomainSysvol\GPO\GPO.cmt
-<path>\{backup-id}\DomainSysvol\GPO\Machineegistry.pol
+<path>\{backup-id}\DomainSysvol\GPO\Machine
+egistry.pol
 ```
 
 `manifest.xml` sits at the root of the backup path, not inside the backup folder,
