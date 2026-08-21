@@ -82,11 +82,17 @@ public sealed record RegistryPolEntry(
     }
 
     /// <summary>
-    /// The instruction that removes a value. GPMC writes a single space as REG_SZ;
-    /// the data is ignored but the shape is matched so our files look like theirs.
+    /// The instruction that removes a value.
     /// </summary>
+    /// <remarks>
+    /// Verified against a file produced by Set-GPRegistryValue -Disable: the entry
+    /// is REG_SZ with exactly two bytes of data, a bare null terminator — an empty
+    /// string, not a space. An earlier version of this wrote a space because that
+    /// is what the documentation implies, which would have produced files subtly
+    /// unlike the ones Windows writes.
+    /// </remarks>
     public static RegistryPolEntry Delete(string key, string valueName) =>
-        new(key, DeletePrefix + valueName, RegistryValueType.String, NullTerminated(" "));
+        new(key, DeletePrefix + valueName, RegistryValueType.String, [0x00, 0x00]);
 
     public uint? AsDword() =>
         Type == RegistryValueType.Dword && Data.Length >= 4
