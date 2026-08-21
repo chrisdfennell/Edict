@@ -1,11 +1,13 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Edict.Admx/Edict.Admx.csproj" />
+    <Project Path="src/Edict.Data/Edict.Data.csproj" />
     <Project Path="src/Edict.GroupPolicy/Edict.GroupPolicy.csproj" />
     <Project Path="src/Edict.Web/Edict.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Edict.Admx.Tests/Edict.Admx.Tests.csproj" />
+    <Project Path="tests/Edict.Data.Tests/Edict.Data.Tests.csproj" />
     <Project Path="tests/Edict.GroupPolicy.Tests/Edict.GroupPolicy.Tests.csproj" />
   </Folder>
 </Solution>
