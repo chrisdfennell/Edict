@@ -4,7 +4,8 @@ A Group Policy authoring tool for a single domain administrator. Finds settings,
 shows what a GPO actually does, and applies repeatable configuration — the parts
 of GPMC that are hostile to use.
 
-**This build is Slice 1: read-only inventory. There is no write path.**
+**This build is Slices 1 and 2: read-only GPO inventory, and a searchable
+catalog of Administrative Template settings. There is no write path.**
 `IGroupPolicyGateway` exposes no method that changes anything.
 
 ## Requirements
@@ -56,75 +57,88 @@ Development defaults to `http://localhost:5187` with no HTTPS.
 
 ## Deploying it
 
-Edict installs as a Windows service running under your own administrator
-account, reachable over HTTPS from anywhere on the domain.
+Edict installs as a Windows service running under your own administrator account,
+reachable over HTTPS from anywhere on the domain.
 
-**Run the installer on the machine that will host Edict.** It installs locally —
-local files, local service, local certificate, local firewall rule — so running
-it from your workstation installs Edict onto your workstation. Copy the
-published build and the `deploy` folder to the host first.
+`publish.ps1` produces **one folder** containing the self-contained executable,
+its configuration, and the deploy scripts under `deploy\`. That folder is the unit
+you copy to the host.
 
-Build, then install:
+The build is stamped with the current git commit, and Edict shows it in the title
+bar — so you can always tell which build is actually running.
+
+### First install
+
+From this repository, publishing straight to the host:
 
 ```powershell
-.\publish.ps1
+.\publish.ps1 -Destination \\DC01\C$\Edict-Staging
+```
 
-# copy artifacts\publish and deploy\ to the host machine, then there:
-cd deploy
+Then on the host, in an **elevated** PowerShell:
+
+```powershell
+cd C:\Edict-Staging\deploy
 .\Install-Edict.ps1 -Hostname ad.contoso.com `
                     -ServiceAccount CONTOSO\gpo-admin -WhatIf
 ```
 
-`-WhatIf` prints everything the script would do and changes nothing. Drop it to
-run for real. The script is idempotent — run it again to upgrade an install.
-
-It prompts once for the account's password, which Windows stores as an LSA
-secret. Edict never sees or stores it.
+`-WhatIf` prints everything it would do and changes nothing. Drop it to run for
+real; it prompts once for the account's password, which Windows stores as an LSA
+secret. Edict never sees it.
 
 What it does, each step skippable:
 
-1. Copies the published build to `C:\Program Files\Edict`.
-2. Finds or creates an HTTPS certificate for the hostname, and grants the
-   service account read access to its private key.
-3. Adds a DNS record, targeting the logon server unless you pass
-   `-DnsServer`. A failure here warns and continues — DNS is a convenience,
-   not a prerequisite. `-SkipDns`
-4. Registers `HTTP/<hostname>` as an SPN against the account, so Kerberos works
-   rather than silently falling back to NTLM. Also non-fatal. `-SkipSpn`
+1. Copies the build to `C:\Program Files\Edict`.
+2. Finds or creates an HTTPS certificate for the hostname, and grants the service
+   account read access to its private key.
+3. Adds a DNS record, targeting the logon server unless you pass `-DnsServer`.
+   Non-fatal — DNS is a convenience, not a prerequisite. `-SkipDns`
+4. Registers `HTTP/<hostname>` as an SPN so Kerberos works rather than silently
+   falling back to NTLM. Also non-fatal. `-SkipSpn`
 5. Opens the firewall on the domain profile only. `-SkipFirewall`
 6. Writes `appsettings.Production.json`.
 7. Grants "Log on as a service", creates the service, and starts it.
 
+### Updating an existing install
+
+Two commands. From this repository:
+
+```powershell
+.\publish.ps1 -Destination \\DC01\C$\Edict-Staging
+```
+
+Then on the host, elevated:
+
+```powershell
+cd C:\Edict-Staging\deploy
+.\Update-Edict.ps1
+```
+
+`Update-Edict.ps1` stops the service, replaces the files, starts it again, and
+prints the build that is now running. It deliberately does nothing else — no
+password prompt, no certificate, no DNS, no SPN, no change to the domain at all.
+`appsettings.Production.json` is preserved across the update, since it holds this
+machine's endpoints and certificate rather than anything from the build. It
+supports `-WhatIf` too.
+
+Use `Install-Edict.ps1` again only when the hostname, account, ports or
+certificate need to change.
+
 `Uninstall-Edict.ps1` removes the service, firewall rules and SPN, and optionally
 the DNS record and files.
 
-### If the script will not run
+### Notes on copying
 
-```
-Install-Edict.ps1 cannot be loaded. The file ... is not digitally signed.
-```
+`-Destination` accepts any path the publishing machine can write, including a UNC
+admin share such as `\\DC01\C$\Edict-Staging`, which needs administrative
+rights on the target. It mirrors rather than merges, so a file dropped from a
+build does not linger, and it unblocks the copied scripts at the destination —
+otherwise they arrive tagged mark-of-the-web and PowerShell's default
+`RemoteSigned` policy refuses to run them.
 
-That is PowerShell's execution policy, not a problem with the script. Copying
-files to a server over the network usually tags them mark-of-the-web, and the
-Windows Server default policy of `RemoteSigned` then refuses them.
-
-Diagnose:
-
-```powershell
-Get-ExecutionPolicy -List
-Get-Item .\*.ps1 -Stream * | Select-Object FileName, Stream
-```
-
-- A `Zone.Identifier` stream: `Unblock-File .\*.ps1`
-- `AllSigned` against `LocalMachine`: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`
-- `AllSigned` against `MachinePolicy` or `UserPolicy`: enforced by Group Policy,
-  which outranks both of the above. Sign the scripts with a code-signing
-  certificate trusted on that machine. Execution policy governs script files but
-  not commands typed into the console, so the signing commands themselves will
-  run.
-
-Re-copying a new build re-tags the files, so `Unblock-File` is worth running as a
-habit after each copy.
+If you copy by some other route, run `Unblock-File <path>\deploy\*.ps1` on the
+host first.
 
 ### If you install on a domain controller
 

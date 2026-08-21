@@ -48,7 +48,7 @@ param(
 
     [string] $InstallPath = 'C:\Program Files\Edict',
 
-    [string] $SourcePath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'artifacts/publish'),
+    [string] $SourcePath,
 
     [string] $ServiceName = 'Edict',
 
@@ -109,6 +109,19 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     throw 'Run this script from an elevated PowerShell session.'
 }
 
+# The published package puts these scripts in deploy\ beside the app, so the parent
+# folder is the source. In the source repository it is artifacts\publish instead.
+if (-not $SourcePath) {
+    $beside = Split-Path $PSScriptRoot -Parent
+
+    $SourcePath = if (Test-Path (Join-Path $beside 'Edict.Web.exe')) {
+        $beside
+    }
+    else {
+        Join-Path $beside 'artifacts/publish'
+    }
+}
+
 if (-not (Test-Path (Join-Path $SourcePath 'Edict.Web.exe'))) {
     throw "No published build at '$SourcePath'. Run publish.ps1 first, or pass -SourcePath."
 }
@@ -140,6 +153,7 @@ $role = switch ($productType) {
 Write-Note "Installing on   : $env:COMPUTERNAME ($role)"
 Write-Note "Service account : $ServiceAccount ($accountSid)"
 Write-Note "Hostname        : $Hostname"
+Write-Note "Source          : $SourcePath"
 Write-Note "Install path    : $InstallPath"
 Write-Note "Ports           : $HttpPort (redirects) / $HttpsPort (HTTPS)"
 

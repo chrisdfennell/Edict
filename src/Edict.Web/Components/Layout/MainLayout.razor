@@ -32,6 +32,10 @@
                 <MudText Typo="Typo.body2">@context.User.Identity?.Name</MudText>
             </Authorized>
         </AuthorizeView>
+
+        <MudTooltip Text="@($"Build {BuildStamp}. Shown so a deployed service can be matched back to source.")">
+            <MudText Typo="Typo.caption" Class="ml-3 edict-detail-label">@BuildStamp</MudText>
+        </MudTooltip>
     </MudAppBar>
 
     <MudMainContent>
@@ -40,3 +44,14 @@
         </MudContainer>
     </MudMainContent>
 </MudLayout>
+
+@code {
+    // Stamped by publish.ps1 with the git commit, so what is running on the domain
+    // controller can be matched back to a commit without guessing.
+    private static readonly string BuildStamp =
+        typeof(MainLayout).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .Cast<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .FirstOrDefault()?.InformationalVersion
+            ?? "dev";
+}
