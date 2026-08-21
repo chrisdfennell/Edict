@@ -95,6 +95,17 @@ New-Item -ItemType Directory -Path $deployStaging -Force | Out-Null
 
 Copy-Item -Path (Join-Path $repositoryRoot 'deploy/*.ps1') -Destination $deployStaging -Force
 
+# The lab tools travel too. -Destination mirrors rather than merges, so anything
+# copied to the target by hand is deleted by the next publish; shipping them means
+# they are always present and always current.
+$toolsSource = Join-Path $repositoryRoot 'tools'
+
+if (Test-Path $toolsSource) {
+    $toolsStaging = Join-Path $Output 'tools'
+    New-Item -ItemType Directory -Path $toolsStaging -Force | Out-Null
+    Copy-Item -Path (Join-Path $toolsSource '*.ps1') -Destination $toolsStaging -Force
+}
+
 Write-Host ''
 Write-Host "Packaged to $Output" -ForegroundColor Green
 
