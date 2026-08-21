@@ -32,7 +32,7 @@
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
-    [string] $OutputPath = (Join-Path $env:TEMP 'EdictBackupFixture'),
+    [string] $OutputPath,
 
     [string] $Domain = $env:USERDNSDOMAIN,
 
@@ -41,6 +41,23 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+# Default the output next to this script rather than under $env:TEMP: over RDP
+# that resolves to a per-session folder such as ...\AppData\Local\Temp\, which
+# is awkward to find afterwards and may be cleaned up when the session ends.
+#
+# $PSScriptRoot is unavailable inside param() defaults for a script carrying
+# [CmdletBinding()] when it is invoked as `powershell.exe -File`, so resolve here.
+$scriptRoot = if ($PSScriptRoot) {
+    $PSScriptRoot
+}
+else {
+    Split-Path -Parent $MyInvocation.MyCommand.Path
+}
+
+if (-not $OutputPath) {
+    $OutputPath = Join-Path $scriptRoot 'BackupFixture'
+}
 
 $savedWhatIfPreference = $WhatIfPreference
 $WhatIfPreference = $false
