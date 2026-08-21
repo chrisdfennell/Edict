@@ -58,7 +58,13 @@ public sealed class GpoBackupFolderTests : IDisposable
             }
         }
 
-        File.WriteAllText(Path.Combine(backup, GpoBackupFolder.BackupFileName), "<GroupPolicyBackupScheme/>");
+        var declared = new List<PolicyHive>();
+        if (machine is not null) { declared.Add(PolicyHive.Machine); }
+        if (user is not null) { declared.Add(PolicyHive.User); }
+
+        File.WriteAllText(
+            Path.Combine(backup, GpoBackupFolder.BackupFileName),
+            BackupXmlFixture.Create(backupId, declared));
 
         var bkupInfo = Path.Combine(backup, "bkupInfo.xml");
         File.WriteAllText(bkupInfo, "<BackupInst/>");
@@ -305,6 +311,35 @@ public sealed class GpoBackupFolderTests : IDisposable
 
         Assert.False(folder.HasRegistryPol(PolicyHive.Machine));
         Assert.Empty(folder.ReadRegistry(PolicyHive.Machine));
+    }
+
+    [Fact]
+    public void Adding_settings_to_a_hive_that_had_none_declares_them_in_the_manifest()
+    {
+        // The bug a live-domain run found: Import-GPO copies what Backup.xml
+        // declares, not what is in the folder, so writing the file alone produced
+        // an import that reported success and configured nothing. See D22.
+        var folder = GpoBackupFolder.Open(CreateBackup(machine: [Setting("M")]));
+
+        Assert.False(folder.DeclaresRegistryPol(PolicyHive.User));
+
+        folder.WriteRegistry(PolicyHive.User, [Setting("U")]);
+
+        Assert.True(folder.DeclaresRegistryPol(PolicyHive.User));
+        Assert.True(folder.HasRegistryPol(PolicyHive.User));
+    }
+
+    [Fact]
+    public void Emptying_a_hive_withdraws_its_declaration_too()
+    {
+        var folder = GpoBackupFolder.Open(CreateBackup(machine: [Setting("M")]));
+
+        Assert.True(folder.DeclaresRegistryPol(PolicyHive.Machine));
+
+        folder.WriteRegistry(PolicyHive.Machine, []);
+
+        Assert.False(folder.DeclaresRegistryPol(PolicyHive.Machine));
+        Assert.False(folder.HasRegistryPol(PolicyHive.Machine));
     }
 
     [Fact]

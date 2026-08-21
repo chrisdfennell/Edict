@@ -125,9 +125,14 @@ public sealed class FakeGroupPolicyGateway : IGroupPolicyGateway, IDisposable
             File.SetAttributes(manifest, FileAttributes.Hidden);
         }
 
+        // A realistic Backup.xml, declaring exactly the hives that were backed up.
+        // Import-GPO copies what this declares rather than what is in the folder
+        // (DECISIONS.md D22), and ImportGpoAsync below honours that — so a change
+        // that writes registry.pol without declaring it fails here, as it did
+        // against a real domain.
         File.WriteAllText(
             Path.Combine(backupPath, GpoBackupFolder.BackupFileName),
-            $"<GroupPolicyBackupScheme><GPO>{gpo.DisplayName}</GPO></GroupPolicyBackupScheme>");
+            BuildBackupXml(gpoId, gpo.Settings.Where(s => s.Value.Count > 0).Select(s => s.Key)));
 
         var bkupInfo = Path.Combine(backupPath, "bkupInfo.xml");
         File.WriteAllText(bkupInfo, $"<BackupInst><GPOGuid>{gpoId:B}</GPOGuid></BackupInst>");
@@ -210,6 +215,14 @@ public sealed class FakeGroupPolicyGateway : IGroupPolicyGateway, IDisposable
 
         foreach (var hive in (PolicyHive[])[PolicyHive.Machine, PolicyHive.User])
         {
+            // The behaviour that cost a live-domain run to discover: a registry.pol
+            // the manifest does not declare is simply not copied, and the import
+            // reports success having done nothing.
+            if (!folder.DeclaresRegistryPol(hive))
+            {
+                continue;
+            }
+
             var entries = folder.ReadRegistry(hive).ToList();
 
             if (CorruptImport is not null && entries.Count > 0)
@@ -239,6 +252,33 @@ public sealed class FakeGroupPolicyGateway : IGroupPolicyGateway, IDisposable
         Calls.Add($"Delete({gpoId})");
         _gpos.Remove(gpoId);
         return Task.CompletedTask;
+    }
+
+    private const string BkpNamespace = "http://www.microsoft.com/GroupPolicy/GPOOperations";
+    private const string RegistryExtensionId = "{35378EAC-683F-11D2-A89A-00C04FBBCFA2}";
+
+    /// <summary>
+    /// A Backup.xml in the shape Backup-GPO produces, declaring exactly the hives
+    /// whose registry.pol was written. Captured from a real domain.
+    /// </summary>
+    private static string BuildBackupXml(Guid gpoId, IEnumerable<PolicyHive> declaredHives)
+    {
+        var id = gpoId.ToString("B").ToUpperInvariant();
+        var sysvol = $@"\\dc.fake.test\sysvol\FAKE.TEST\Policies\{id}";
+
+        var files = string.Concat(declaredHives.Select(hive =>
+        {
+            var token = hive == PolicyHive.Machine ? "%GPO_MACH_FSPATH%" : "%GPO_USER_FSPATH%";
+
+            return $"""<FSObjectFile bkp:Path="{token}\registry.pol" bkp:SourceExpandedPath="{sysvol}\{hive}\registry.pol" bkp:Location="DomainSysvol\GPO\{hive}\registry.pol"/>""";
+        }));
+
+        return $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <GroupPolicyBackupScheme bkp:version="2.0" xmlns:bkp="{BkpNamespace}"><GroupPolicyObject>
+            <GroupPolicyExtension bkp:ID="{RegistryExtensionId}" bkp:DescName="Registry">{files}<FSObjectFile bkp:Path="%GPO_FSPATH%\Adm\*.*" bkp:SourceExpandedPath="{sysvol}\Adm\*.*"/>
+            </GroupPolicyExtension></GroupPolicyObject></GroupPolicyBackupScheme>
+            """;
     }
 
     public void Dispose()

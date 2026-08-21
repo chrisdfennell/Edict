@@ -152,9 +152,15 @@ public sealed partial class GpoBackupFolder
     /// the file rather than writing an empty one, which is what Backup-GPO does for
     /// a GPO with no settings on that side.
     /// </summary>
+    /// <remarks>
+    /// The manifest is kept in step with the file. Import-GPO copies what Backup.xml
+    /// declares rather than what is present in the folder, so writing the file alone
+    /// produces an import that silently does nothing. See DECISIONS.md D22.
+    /// </remarks>
     public void WriteRegistry(PolicyHive hive, IReadOnlyList<RegistryPolEntry> entries)
     {
         var path = RegistryPolPath(hive);
+        var manifest = Path.Combine(BackupPath, BackupFileName);
 
         if (entries.Count == 0)
         {
@@ -163,12 +169,19 @@ public sealed partial class GpoBackupFolder
                 File.Delete(path);
             }
 
+            BackupManifest.RemoveRegistryPolDeclaration(manifest, hive);
             return;
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         RegistryPolFile.WriteFile(path, entries);
+
+        BackupManifest.EnsureRegistryPolDeclared(manifest, hive);
     }
+
+    /// <summary>True when Backup.xml declares this hive's registry.pol.</summary>
+    public bool DeclaresRegistryPol(PolicyHive hive) =>
+        BackupManifest.DeclaresRegistryPol(Path.Combine(BackupPath, BackupFileName), hive);
 
     /// <summary>
     /// Copies a backup folder so it can be modified without touching the original.
