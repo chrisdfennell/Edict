@@ -224,6 +224,32 @@ Problems reading the definitions — a malformed file, an unresolvable reference
 are listed on the page rather than silently dropped. Some of them are defects in
 Microsoft's own files; see `DECISIONS.md` D16.
 
+## Verifying the write path against a real domain
+
+Unit tests prove the write orchestration against a faithful fake domain. They
+cannot prove the half that needs a domain: that the PowerShell runs, that
+`Backup-GPO` produces a folder we can read, that our emitted folder is one
+`Import-GPO` accepts, and that what comes back is what was asked for.
+
+The deployed binary carries a subcommand for that:
+
+```powershell
+$env:EDICT_INTEGRATION_ENABLE = '1'
+& 'C:\Program Files\Edict\Edict.Web.exe' verify
+```
+
+It creates a throwaway GPO, previews a write, applies it, reads it back
+independently, edits it, and deletes it — printing PASS or FAIL for each step.
+
+Without the environment variable it refuses and exits 2. Every GPO it creates is
+named `EDICT-TEST-...` (asserted in code before each call), is **never linked to
+anything**, and is deleted in a `finally`. Nothing it creates applies to any
+machine or user at any point. That is the three-layer guard from `DECISIONS.md`
+D9, which exists because this domain is both lab and production.
+
+If a check fails it says which, and the pre-write backup path is named so the GPO
+can be restored.
+
 ## Tests
 
 ```powershell
