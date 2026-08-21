@@ -83,16 +83,9 @@ try {
 
         $bytes = [IO.File]::ReadAllBytes($pol)
         Write-Host "  $($bytes.Length) bytes"
-        Write-Host ''
-
-        # Readable form, so the values can be eyeballed before comparing bytes.
-        Get-GPRegistryValue -Guid $gpo.Id -Domain $Domain -All |
-            Where-Object { $_.Hive -eq $hive -or $null -eq $_.Hive } |
-            ForEach-Object {
-                $value = if ($_.Value -is [array]) { $_.Value -join ', ' } else { $_.Value }
-                Write-Host "  $($_.FullKeyPath)\$($_.ValueName) = [$($_.Type)] $value"
-            }
-
+        # No readable listing here: Get-GPRegistryValue needs a -Key and cannot
+        # enumerate a GPO's values, so the bytes are the whole answer. They decode
+        # to the same thing at the other end.
         Write-Host ''
         Write-Host "  base64 ($hive):" -ForegroundColor Green
         Write-Host ([Convert]::ToBase64String($bytes))
