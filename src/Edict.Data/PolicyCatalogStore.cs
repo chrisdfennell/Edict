@@ -313,7 +313,13 @@ public sealed class PolicyCatalogStore
         ValueName = policy.ValueName,
         SourceFile = policy.SourceFile,
         ElementCount = policy.Elements.Count,
-        Keywords = SearchText.BuildKeywords(policy.Name, policy.ValueName, policy.RegistryKey),
+        Keywords = SearchText.BuildKeywords(
+            policy.Name,
+            policy.ValueName,
+            policy.RegistryKey,
+            policy.Elements.SelectMany(e => new[] { e.ValueName, e.RegistryKey })
+                .Concat(policy.EnabledList.Select(w => w.ValueName))
+                .Concat(policy.DisabledList.Select(w => w.ValueName))),
         DetailJson = JsonSerializer.Serialize(policy, Json),
     };
 

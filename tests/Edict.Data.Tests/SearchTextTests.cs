@@ -88,6 +88,31 @@ public class SearchTextTests
     }
 
     [Fact]
+    public void Keywords_include_identifiers_contributed_by_elements()
+    {
+        // AutoPlay's "Turn off AutoPlay" writes nothing under its own value name —
+        // NoDriveTypeAutoRun belongs to an element. Without element identifiers,
+        // searching for a registry value seen on a real machine finds nothing.
+        var keywords = SearchText.BuildKeywords(
+            "Autorun",
+            valueName: null,
+            @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer",
+            ["NoDriveTypeAutoRun", @"Software\Policies\Elsewhere"]);
+
+        Assert.Contains("NoDriveTypeAutoRun", keywords, StringComparison.Ordinal);
+        Assert.Contains("Drive", keywords, StringComparison.Ordinal);
+        Assert.Contains("Elsewhere", keywords, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Keywords_tolerate_null_element_identifiers()
+    {
+        var keywords = SearchText.BuildKeywords("Name", null, @"Key\Leaf", [null, "Real"]);
+
+        Assert.Contains("Real", keywords, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Keywords_do_not_repeat_themselves()
     {
         // Name and valueName are frequently identical.

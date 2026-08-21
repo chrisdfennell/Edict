@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Edict.Data\Edict.Data.csproj" />
     <ProjectReference Include="..\Edict.GroupPolicy\Edict.GroupPolicy.csproj" />
   </ItemGroup>
 

@@ -1,3 +1,4 @@
+using Edict.Data;
 using Edict.GroupPolicy;
 using Edict.Web.Components;
 using Edict.Web.Security;
@@ -29,6 +30,7 @@ builder.Services.AddCascadingAuthenticationState();
 
 builder.Services.AddGroupPolicyGateway(builder.Configuration);
 builder.Services.AddSingleton<GpoInventoryStore>();
+builder.Services.AddPolicyCatalog(builder.Configuration);
 
 builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme).AddNegotiate();
 builder.Services.AddSingleton<IAuthorizationHandler, ProcessIdentityHandler>();
@@ -48,6 +50,19 @@ builder.Services.AddAuthorization(options =>
 });
 
 var app = builder.Build();
+
+// Create the catalogue cache up front. A failure here is logged and the catalogue
+// page reports it; it must not stop the read-only GPO inventory from working.
+try
+{
+    await app.Services.GetRequiredService<PolicyCatalogStore>().InitializeAsync();
+}
+catch (Exception ex)
+{
+    app.Services.GetRequiredService<ILoggerFactory>()
+        .CreateLogger("Edict.Startup")
+        .LogError(ex, "Could not open the policy catalogue cache");
+}
 
 if (!app.Environment.IsDevelopment())
 {

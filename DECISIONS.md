@@ -255,3 +255,79 @@ certificate.
 A self-signed certificate is created when no suitable one exists, and its public
 half is exported for distribution to Trusted Root Certification Authorities via
 Group Policy — which the tool will eventually be able to do itself.
+
+## D15 — ADMX resolution happens across the whole store, not file by file
+
+Categories and supported-on definitions are routinely referenced across
+namespaces: AttachmentManager.admx parents its category onto one declared in
+Windows.admx. Nothing can be resolved until every file is loaded, so parsing is
+two passes — parse all files raw, then resolve references, display strings and
+category paths.
+
+Category path resolution walks parents with a cycle guard. A cycle in the source
+data would otherwise hang the refresh rather than fail it.
+
+## D16 — Microsoft's own policy definitions are not uniform, and we accommodate it
+
+Discovered by running the parser against a real store rather than fixtures. Two
+findings, both now covered by tests:
+
+**Root namespaces vary.** Policy definitions ship under at least three
+arrangements: the documented `schemas.microsoft.com/GroupPolicy/2006/07/...`
+namespace, an older `www.microsoft.com/GroupPolicy/...` variant (DmaGuard,
+EventLogging, GameDVR, Multitasking), and **no namespace at all** (Camera, LAPS,
+DeliveryOptimization, EarlyLaunchAM, nca). Matching a hard-coded namespace
+silently drops those files. Both parsers now take the root element's own
+namespace as authoritative and check only the element name.
+
+**Some definitions are simply wrong.** `TerminalServer.admx` declares the
+`AutoSubscription` policy with `parentCategory ref="AutoSubscription"`, and no
+ADMX file anywhere defines that category — so GPMC cannot place it in its tree
+either. Such policies are kept, marked uncategorised, and reported as a problem.
+
+The governing rule: one malformed file must never cost the operator the
+catalogue. Parse failures and unresolvable references become problems on the
+result, surfaced in the UI, rather than exceptions.
+
+## D17 — Search uses SQLite FTS5 with BM25 ranking
+
+The brief calls search the single biggest quality-of-life win over GPMC, so it
+is treated as a feature rather than a lookup. `LIKE` over three and a half
+thousand settings — each with several paragraphs of explain text — is exactly
+the workload it is worst at.
+
+- **FTS5 with the porter tokenizer**, over display name, keywords, explain text,
+  category path and registry key/value.
+- **BM25 with per-column weights**, so a display-name hit outranks a passing
+  mention in explain text. Without weighting, the much longer explain text
+  dominates.
+- **Operator input is never FTS syntax.** Every term is tokenized to letters and
+  digits, quoted, and the last term gets a prefix wildcard for as-you-type
+  narrowing. A query containing a quote, an asterisk or the word AND searches for
+  those characters instead of erroring.
+- **Identifiers are split into words** and indexed separately: `NoEncryptOnMove`
+  is one token to the tokenizer, so without this, searching "encrypt" misses it.
+- **Element value names are indexed too.** Many settings write nothing under
+  their own value name and do all their work through elements — AutoPlay's
+  `NoDriveTypeAutoRun` is one. Working backwards from a registry value observed
+  on a real machine is a routine task GPMC cannot do at all, and it only works if
+  element identifiers are in the index.
+
+Measured at roughly 3.5 ms per query over the full store.
+
+## D18 — The catalog cache is disposable, and refresh is explicit
+
+The SQLite catalogue is a cache of files on disk and never a source of truth. A
+schema version mismatch is therefore resolved by deleting and rebuilding rather
+than by migrating — there is nothing in it that cannot be regenerated.
+
+Refresh is a button, not a background job. Re-reading several hundred files is
+not something to do behind the operator's back, and a catalogue that changed
+underneath a staged edit would be worse than a stale one. Refresh replaces the
+whole catalogue inside a transaction: a partially refreshed catalogue is worse
+than an out-of-date one.
+
+Filtering by Computer or User includes policies declared for both, which is
+about a third of the real store. Excluding them would silently hide settings the
+operator can legitimately configure on that side.
+

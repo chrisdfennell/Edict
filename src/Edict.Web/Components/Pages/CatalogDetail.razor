@@ -1,0 +1,245 @@
+@page "/catalog/{Id}"
+@using Edict.Admx.Model
+@using Edict.Data
+@inject PolicyCatalogStore Store
+
+<PageTitle>@(_policy?.DisplayName ?? "Setting") — Edict</PageTitle>
+
+<MudButton StartIcon="@Icons.Material.Filled.ArrowBack"
+           Variant="Variant.Text"
+           Size="Size.Small"
+           Href="/catalog"
+           Class="mb-3">
+    Settings catalog
+</MudButton>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">@_error.Message</MudAlert>
+}
+else if (_policy is null)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+        No setting with identifier <code>@Id</code> is in the catalog. It may have come from a
+        refresh that has since been replaced.
+    </MudAlert>
+}
+else
+{
+    <MudText Typo="Typo.h5" HtmlTag="h1" Class="mb-1">@_policy.DisplayName</MudText>
+    <MudText Typo="Typo.body2" Class="edict-detail-label mb-4">@_policy.CategoryPath</MudText>
+
+    <MudGrid Spacing="4">
+
+        <MudItem xs="12" md="7">
+            <MudPaper Class="pa-4" Elevation="1" Style="height: 100%;">
+                <MudText Typo="Typo.subtitle1" Class="mb-3">Explanation</MudText>
+
+                @if (_policy.ExplainText is { Length: > 0 } explain)
+                {
+                    <MudText Typo="Typo.body2" Style="white-space: pre-wrap;">@explain</MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="edict-detail-label">
+                        The policy definition carries no explain text.
+                    </MudText>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="5">
+            <MudPaper Class="pa-4" Elevation="1" Style="height: 100%;">
+                <MudText Typo="Typo.subtitle1" Class="mb-3">Where it lives</MudText>
+                <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                    <tbody>
+                        <Field Label="Applies to" Value="@ClassText(_policy.Class)" />
+                        <Field Label="Supported on" Value="@(_policy.SupportedOn ?? "Not stated")" />
+                        <Field Label="Hive" Value="@HiveText(_policy.Class)" />
+                        <Field Label="Registry key" Value="@_policy.RegistryKey" />
+                        <Field Label="Value name" Value="@(_policy.ValueName ?? "None — see options")" />
+                        <Field Label="When enabled" Value="@DescribeValue(_policy.EnabledValue)" />
+                        <Field Label="When disabled" Value="@DescribeValue(_policy.DisabledValue)" />
+                        <Field Label="Defined in" Value="@_policy.SourceFile" />
+                        <Field Label="Identifier" Value="@_policy.Id" />
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+
+        @if (_policy.Elements.Count > 0)
+        {
+            <MudItem xs="12">
+                <MudPaper Class="pa-4" Elevation="1">
+                    <MudText Typo="Typo.subtitle1" Class="mb-3">
+                        Options (@_policy.Elements.Count)
+                    </MudText>
+                    <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+                        These are the inputs GPMC shows when the setting is enabled.
+                    </MudText>
+
+                    @foreach (var element in _policy.Elements)
+                    {
+                        <MudPaper Class="pa-3 mb-3" Elevation="0" Outlined="true">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                                <MudText Typo="Typo.subtitle2">@(element.Label ?? element.Id)</MudText>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
+                                    @KindText(element.Kind)
+                                </MudChip>
+                                @if (element.Required)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Warning">
+                                        Required
+                                    </MudChip>
+                                }
+                            </MudStack>
+
+                            <MudSimpleTable Dense="true" Elevation="0">
+                                <tbody>
+                                    <Field Label="Value name" Value="@(element.ValueName ?? "Multiple")" />
+                                    @if (element.RegistryKey is { Length: > 0 } key)
+                                    {
+                                        <Field Label="Registry key" Value="@key" />
+                                    }
+                                    @if (element.MinValue is not null || element.MaxValue is not null)
+                                    {
+                                        <Field Label="Range" Value="@($"{element.MinValue ?? 0} to {element.MaxValue ?? 0}")" />
+                                    }
+                                    @if (element.MaxLength is not null)
+                                    {
+                                        <Field Label="Maximum length" Value="@element.MaxLength.ToString()" />
+                                    }
+                                    @if (element.DefaultValue is { Length: > 0 } defaultValue)
+                                    {
+                                        <Field Label="Default" Value="@defaultValue" />
+                                    }
+                                </tbody>
+                            </MudSimpleTable>
+
+                            @if (element.Options.Count > 0)
+                            {
+                                <MudText Typo="Typo.caption" Class="edict-detail-label mt-3 d-block">Choices</MudText>
+                                <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                                    <tbody>
+                                        @foreach (var option in element.Options)
+                                        {
+                                            <tr>
+                                                <td>@option.DisplayName</td>
+                                                <td class="edict-detail-label">writes @option.Value</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </MudSimpleTable>
+                            }
+                        </MudPaper>
+                    }
+                </MudPaper>
+            </MudItem>
+        }
+
+        @if (_policy.EnabledList.Count > 0 || _policy.DisabledList.Count > 0)
+        {
+            <MudItem xs="12">
+                <MudPaper Class="pa-4" Elevation="1">
+                    <MudText Typo="Typo.subtitle1" Class="mb-1">Additional registry values</MudText>
+                    <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+                        This setting writes more than one value. Anything editing it has to write all of them.
+                    </MudText>
+
+                    <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                        <thead>
+                            <tr>
+                                <th>State</th>
+                                <th>Key</th>
+                                <th>Value name</th>
+                                <th>Writes</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var write in _policy.EnabledList)
+                            {
+                                <tr>
+                                    <td>Enabled</td>
+                                    <td>@(write.RegistryKey ?? _policy.RegistryKey)</td>
+                                    <td>@write.ValueName</td>
+                                    <td>@write.Value</td>
+                                </tr>
+                            }
+                            @foreach (var write in _policy.DisabledList)
+                            {
+                                <tr>
+                                    <td>Disabled</td>
+                                    <td>@(write.RegistryKey ?? _policy.RegistryKey)</td>
+                                    <td>@write.ValueName</td>
+                                    <td>@write.Value</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                </MudPaper>
+            </MudItem>
+        }
+
+    </MudGrid>
+}
+
+@code {
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+
+    private PolicyDefinition? _policy;
+    private Exception? _error;
+    private bool _loading = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            _policy = await Store.GetAsync(Uri.UnescapeDataString(Id));
+        }
+        catch (Exception ex)
+        {
+            _error = ex;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string ClassText(PolicyClass policyClass) => policyClass switch
+    {
+        PolicyClass.Machine => "Computer configuration",
+        PolicyClass.User => "User configuration",
+        _ => "Computer or user configuration",
+    };
+
+    private static string HiveText(PolicyClass policyClass) => policyClass switch
+    {
+        PolicyClass.Machine => "HKEY_LOCAL_MACHINE",
+        PolicyClass.User => "HKEY_CURRENT_USER",
+        _ => "HKEY_LOCAL_MACHINE or HKEY_CURRENT_USER",
+    };
+
+    private static string KindText(PolicyElementKind kind) => kind switch
+    {
+        PolicyElementKind.Boolean => "Checkbox",
+        PolicyElementKind.Decimal => "Number",
+        PolicyElementKind.LongDecimal => "Large number",
+        PolicyElementKind.Text => "Text",
+        PolicyElementKind.MultiText => "Multiple lines",
+        PolicyElementKind.Enum => "Choice",
+        PolicyElementKind.List => "List",
+        _ => kind.ToString(),
+    };
+
+    private static string DescribeValue(RegistryValue? value) =>
+        value is null ? "Not stated in the definition" : value.ToString();
+}

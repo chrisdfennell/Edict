@@ -1,0 +1,339 @@
+@page "/catalog"
+@using Edict.Admx.Model
+@using Edict.Data
+@using Edict.GroupPolicy
+@using Microsoft.Extensions.Options
+@inject PolicyCatalogStore Store
+@inject CatalogRefreshService Refresher
+@inject IOptions<GroupPolicyOptions> GpoOptions
+@inject NavigationManager Navigation
+
+<PageTitle>Settings catalog — Edict</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+    <MudText Typo="Typo.h5" HtmlTag="h1">Settings catalog</MudText>
+    <MudSpacer />
+
+    @if (_status is { IsPopulated: true } status)
+    {
+        <MudTooltip Text="@($"Read from {status.SourcePath} ({status.Language})")">
+            <MudText Typo="Typo.body2" Class="edict-detail-label">
+                @status.PolicyCount settings from the
+                @(status.IsCentralStore ? "Central Store" : "local store"),
+                refreshed @status.RefreshedAt!.Value.ToLocalTime().ToString("g")
+            </MudText>
+        </MudTooltip>
+    }
+
+    <MudButton StartIcon="@Icons.Material.Filled.Sync"
+               Variant="Variant.Outlined"
+               Size="Size.Small"
+               Disabled="@_refreshing"
+               OnClick="RefreshAsync">
+        @(_refreshing ? "Reading definitions…" : "Refresh")
+    </MudButton>
+</MudStack>
+
+@if (_refreshing)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
+}
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-4">
+        <MudText Typo="Typo.subtitle2">The settings catalog could not be read</MudText>
+        <MudText Typo="Typo.body2">@_error.Message</MudText>
+    </MudAlert>
+}
+
+@if (_status is { IsPopulated: false } && !_refreshing && _error is null)
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
+        <MudText Typo="Typo.subtitle2">The catalog is empty</MudText>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Edict reads Administrative Template definitions from the domain Central Store
+            at <code>\\@(DomainForDisplay)\SYSVOL\@(DomainForDisplay)\Policies\PolicyDefinitions</code>,
+            falling back to this machine's local store. Nothing is written; this only reads.
+        </MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="RefreshAsync">
+            Read the definitions now
+        </MudButton>
+    </MudAlert>
+}
+
+@if (_status is { Problems.Count: > 0 } problems)
+{
+    <MudExpansionPanels Class="mb-4" Elevation="1">
+        <MudExpansionPanel Dense="true">
+            <TitleContent>
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@Icons.Material.Filled.ReportProblem" Color="Color.Warning" Size="Size.Small" />
+                    <MudText Typo="Typo.body2">
+                        @problems.Problems.Count problem(s) reading the policy definitions
+                    </MudText>
+                </MudStack>
+            </TitleContent>
+            <ChildContent>
+                <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                    <tbody>
+                        @foreach (var problem in problems.Problems.Take(100))
+                        {
+                            <tr>
+                                <td style="width: 6rem;">
+                                    <MudText Typo="Typo.caption"
+                                             Color="@(problem.Severity == CatalogProblemSeverity.Error ? Color.Error : Color.Warning)">
+                                        @problem.Severity
+                                    </MudText>
+                                </td>
+                                <td style="width: 14rem;"><MudText Typo="Typo.caption">@problem.File</MudText></td>
+                                <td><MudText Typo="Typo.caption">@problem.Message</MudText></td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </ChildContent>
+        </MudExpansionPanel>
+    </MudExpansionPanels>
+}
+
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <MudGrid Spacing="3" Justify="Justify.FlexStart">
+        <MudItem xs="12" md="6">
+            <MudTextField T="string"
+                          Value="@_query"
+                          ValueChanged="OnQueryChanged"
+                          Immediate="true"
+                          DebounceInterval="200"
+                          Clearable="true"
+                          Placeholder="Search names and explain text — try llmnr, rdp, or a registry value"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense" />
+        </MudItem>
+
+        <MudItem xs="12" sm="6" md="3">
+            <MudSelect T="string"
+                       Value="@_policyClass"
+                       ValueChanged="OnClassChanged"
+                       Label="Applies to"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Clearable="true">
+                <MudSelectItem T="string" Value="@("Machine")">Computer settings</MudSelectItem>
+                <MudSelectItem T="string" Value="@("User")">User settings</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+
+        <MudItem xs="12" sm="6" md="3">
+            <MudSelect T="string"
+                       Value="@_categoryPath"
+                       ValueChanged="OnCategoryChanged"
+                       Label="Category"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Clearable="true">
+                @foreach (var category in _categories)
+                {
+                    <MudSelectItem T="string" Value="@category.Path">
+                        @category.Path (@category.PolicyCount)
+                    </MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (_searching)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+}
+
+@if (_results.Count > 0)
+{
+    <MudText Typo="Typo.body2" Class="edict-detail-label mb-2">
+        @(_results.Count == ResultLimit
+            ? $"Showing the top {ResultLimit} matches — narrow the search to see fewer"
+            : $"{_results.Count} matching setting(s)")
+    </MudText>
+
+    <MudTable T="PolicySearchResult"
+              Items="@_results"
+              OnRowClick="OnRowClick"
+              RowClass="edict-clickable-row"
+              Hover="true"
+              Dense="true"
+              Striped="true"
+              Elevation="1">
+        <HeaderContent>
+            <MudTh>Setting</MudTh>
+            <MudTh>Category</MudTh>
+            <MudTh>Applies to</MudTh>
+            <MudTh>Supported on</MudTh>
+            <MudTh>Registry</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Setting">
+                <MudText Typo="Typo.body2">@context.DisplayName</MudText>
+                @if (context.ExplainSnippet is { Length: > 0 } snippet)
+                {
+                    <MudText Typo="Typo.caption" Class="edict-detail-label">@snippet</MudText>
+                }
+            </MudTd>
+            <MudTd DataLabel="Category">
+                <MudText Typo="Typo.caption">@context.CategoryPath</MudText>
+            </MudTd>
+            <MudTd DataLabel="Applies to">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@ClassColor(context.PolicyClass)">
+                    @ClassText(context.PolicyClass)
+                </MudChip>
+            </MudTd>
+            <MudTd DataLabel="Supported on">
+                <MudText Typo="Typo.caption">@context.SupportedOn</MudText>
+            </MudTd>
+            <MudTd DataLabel="Registry">
+                <MudText Typo="Typo.caption" Class="edict-detail-label">
+                    @context.RegistryKey@(context.ValueName is null ? "" : @" \ " + context.ValueName)
+                </MudText>
+                @if (context.ElementCount > 0)
+                {
+                    <MudText Typo="Typo.caption">@context.ElementCount option(s)</MudText>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+else if (!_searching && _status is { IsPopulated: true })
+{
+    <MudPaper Class="pa-6" Elevation="0">
+        <MudText Typo="Typo.body2" Class="edict-detail-label">
+            Nothing matches @(string.IsNullOrWhiteSpace(_query) ? "those filters" : $"\"{_query}\"").
+        </MudText>
+    </MudPaper>
+}
+
+@code {
+    private const int ResultLimit = 200;
+
+    private string? _query;
+    private string? _policyClass;
+    private string? _categoryPath;
+
+    private IReadOnlyList<PolicySearchResult> _results = [];
+    private IReadOnlyList<CategoryRecord> _categories = [];
+    private CatalogStatus? _status;
+    private Exception? _error;
+
+    private bool _searching;
+    private bool _refreshing;
+
+    private string DomainForDisplay =>
+        GpoOptions.Value.Domain is { Length: > 0 } configured
+            ? configured
+            : Environment.GetEnvironmentVariable("USERDNSDOMAIN") ?? "domain";
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        try
+        {
+            _error = null;
+            _status = await Store.GetStatusAsync();
+
+            if (_status.IsPopulated)
+            {
+                _categories = await Store.GetCategoriesAsync();
+                await SearchAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex;
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        _searching = true;
+
+        try
+        {
+            _results = await Store.SearchAsync(_query, _categoryPath, _policyClass, ResultLimit);
+        }
+        catch (Exception ex)
+        {
+            _error = ex;
+            _results = [];
+        }
+        finally
+        {
+            _searching = false;
+        }
+    }
+
+    private async Task OnQueryChanged(string? value)
+    {
+        _query = value;
+        await SearchAsync();
+    }
+
+    private async Task OnClassChanged(string? value)
+    {
+        _policyClass = value;
+        await SearchAsync();
+    }
+
+    private async Task OnCategoryChanged(string? value)
+    {
+        _categoryPath = value;
+        await SearchAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        _refreshing = true;
+        _error = null;
+
+        try
+        {
+            var domain = GpoOptions.Value.Domain is { Length: > 0 } configured
+                ? configured
+                : Environment.GetEnvironmentVariable("USERDNSDOMAIN");
+
+            await Refresher.RefreshAsync(domain);
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex;
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private void OnRowClick(TableRowClickEventArgs<PolicySearchResult> args)
+    {
+        if (args.Item is { } result)
+        {
+            Navigation.NavigateTo($"/catalog/{Uri.EscapeDataString(result.Id)}");
+        }
+    }
+
+    private static string ClassText(string policyClass) => policyClass switch
+    {
+        "Machine" => "Computer",
+        "User" => "User",
+        _ => "Either",
+    };
+
+    private static Color ClassColor(string policyClass) => policyClass switch
+    {
+        "Machine" => Color.Info,
+        "User" => Color.Secondary,
+        _ => Color.Default,
+    };
+}

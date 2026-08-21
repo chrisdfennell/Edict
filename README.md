@@ -185,6 +185,31 @@ Problems encountered while reading — a container that could not be searched, a
 unparsable `gPLink`, a link pointing at a GPO that no longer exists — are shown
 as warnings rather than silently dropped.
 
+## The settings catalog
+
+Slice 2. Reads Administrative Template definitions from the domain Central Store
+at `\<domain>\SYSVOL\<domain>\Policies\PolicyDefinitions`, falling back to this
+machine's local store, and caches them in SQLite. Which store was used is shown
+on the page, because the two can disagree and editing against the wrong one is
+confusing.
+
+Refresh is explicit — a button, not a background job.
+
+Search covers display names, explain text, category paths and registry keys and
+values, ranked so a name match beats a passing mention. Three things it does that
+GPMC cannot:
+
+- **Search explain text.** Typing `llmnr` finds the multicast name resolution
+  setting even though the acronym appears nowhere in its name.
+- **Search by registry value.** Typing `NoDriveTypeAutoRun` finds the AutoPlay
+  setting that writes it — useful when working backwards from a value seen on a
+  machine.
+- **Search by part of an internal name.** `encrypt` finds `NoEncryptOnMove`.
+
+Problems reading the definitions — a malformed file, an unresolvable reference —
+are listed on the page rather than silently dropped. Some of them are defects in
+Microsoft's own files; see `DECISIONS.md` D16.
+
 ## Tests
 
 ```powershell

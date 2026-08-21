@@ -64,21 +64,53 @@ public static class SearchText
     /// are findable by their parts. "NoEncryptOnMove" is a single token to the FTS
     /// tokenizer, so searching "encrypt" would otherwise miss it entirely.
     /// </summary>
-    public static string BuildKeywords(string name, string? valueName, string registryKey)
+    /// <param name="extraIdentifiers">
+    /// Value names and keys contributed by the policy's elements. These matter more
+    /// than they look: many settings write nothing under their own value name and do
+    /// all their work through elements, so working backwards from a registry value
+    /// seen on a real machine finds nothing without them.
+    /// </param>
+    public static string BuildKeywords(
+        string name,
+        string? valueName,
+        string registryKey,
+        IEnumerable<string?>? extraIdentifiers = null)
     {
         var parts = new List<string>();
 
         AddSplit(parts, name);
         AddSplit(parts, valueName);
+        AddKeyLeaf(parts, registryKey);
 
-        // The last segment of the key is usually the meaningful one.
+        foreach (var identifier in extraIdentifiers ?? [])
+        {
+            if (identifier is null)
+            {
+                continue;
+            }
+
+            if (identifier.Contains('\\', StringComparison.Ordinal))
+            {
+                AddKeyLeaf(parts, identifier);
+            }
+            else
+            {
+                AddSplit(parts, identifier);
+            }
+        }
+
+        return string.Join(' ', parts.Distinct(StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The last segment of a registry key is usually the meaningful one.</summary>
+    private static void AddKeyLeaf(List<string> parts, string registryKey)
+    {
         var segments = registryKey.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+
         if (segments.Length > 0)
         {
             AddSplit(parts, segments[^1]);
         }
-
-        return string.Join(' ', parts.Distinct(StringComparer.OrdinalIgnoreCase));
     }
 
     private static void AddSplit(List<string> parts, string? value)
