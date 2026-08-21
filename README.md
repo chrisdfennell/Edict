@@ -4,9 +4,17 @@ A Group Policy authoring tool for a single domain administrator. Finds settings,
 shows what a GPO actually does, and applies repeatable configuration — the parts
 of GPMC that are hostile to use.
 
-**This build is Slices 1 and 2: read-only GPO inventory, and a searchable
-catalog of Administrative Template settings. There is no write path.**
-`IGroupPolicyGateway` exposes no method that changes anything.
+**Slices 1 to 3.** A read-only GPO inventory, a searchable catalog of
+Administrative Template settings, and a write path that is built and tested but
+**not yet reachable from the web UI** — nothing you can click changes the domain.
+
+The write path can only be exercised deliberately, through
+`Edict.Web.exe verify`, which acts solely on throwaway `EDICT-TEST-` GPOs that
+are never linked to anything. See *Verifying the write path* below.
+
+Every write, whenever the UI does gain one, is preceded by an automatic backup
+and requires a previewed diff to be confirmed. There is no method anywhere that
+applies a change without first preparing and showing one.
 
 ## Requirements
 
