@@ -188,7 +188,7 @@ as warnings rather than silently dropped.
 ## The settings catalog
 
 Slice 2. Reads Administrative Template definitions from the domain Central Store
-at `\<domain>\SYSVOL\<domain>\Policies\PolicyDefinitions`, falling back to this
+at `\\<domain>\SYSVOL\<domain>\Policies\PolicyDefinitions`, falling back to this
 machine's local store, and caches them in SQLite. Which store was used is shown
 on the page, because the two can disagree and editing against the wrong one is
 confusing.
