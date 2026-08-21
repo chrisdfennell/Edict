@@ -139,6 +139,26 @@ gpresult /scope computer /v | Select-String "Log on as a service"
 
 If it is defined there, add the account to it in that GPO instead.
 
+### DNS: internal, not public
+
+The hostname must resolve to the host's private address on your LAN, and the
+record belongs in **Active Directory DNS on a domain controller** — not with a
+public DNS provider.
+
+If your AD domain shares its name with a public domain you own, you have
+split-brain DNS: machines using the DC for resolution get the AD zone, and the
+outside world gets the public zone. The record goes in the AD zone only. A public
+record pointing at an RFC1918 address is useless outside the LAN, and Edict is an
+administrative tool that should never be resolvable or reachable from the
+internet. The firewall rule the installer creates is scoped to the domain profile
+for the same reason.
+
+Clients must use the domain controller for DNS. A domain-joined machine pointed
+at public DNS cannot resolve internal names, and will also fail secure-channel
+checks and DC location — symptoms that look like unrelated problems. Set DHCP to
+hand out the DC as the DNS server, and configure forwarders on the DC for
+everything else.
+
 ### Certificate trust
 
 If the installer created a self-signed certificate, it exports the public half to
