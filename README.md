@@ -53,6 +53,30 @@ caller who is not the account it runs as. Run it under your own admin account.
 
 There is no HTTPS binding and no public exposure is assumed.
 
+## Deploying it
+
+Edict is launched, not installed. Because it runs as the administrator who
+started it (see above), it exists only while that person is signed in — there is
+no service, no IIS site, no container, and no always-on URL.
+
+Build a self-contained copy:
+
+```powershell
+.\publish.ps1
+```
+
+That produces a single executable plus `appsettings.json` and `wwwroot` in
+`artifacts/publish`, with no .NET runtime required on the target. Copy that
+folder to any domain member machine that has the Group Policy management tools,
+sign in as the administrator whose rights Edict should use, run
+`Edict.Web.exe`, and browse to <http://localhost:5187>.
+
+**Not the domain controller.** Any domain member works, and a DC should not also
+be running a web listener. **Not a container** either: Linux containers cannot
+run `powershell.exe` or the GroupPolicy module, and a Windows container would
+have to act through a gMSA — a service account, which is exactly what the
+identity model exists to avoid.
+
 ## What Slice 1 shows
 
 A searchable list of every GPO in the domain — name, GUID, created and modified

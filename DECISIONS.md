@@ -145,3 +145,28 @@ It contains real domain policy — security settings, script paths, potentially
 credentials in legacy GPP items. It gets no remote by default. Publishing the
 source is fine; publishing the backup repo would publish the domain's
 configuration.
+
+## D11 — Edict is an interactive application, not a service
+
+A consequence of D4 that is worth stating outright, because it shapes
+deployment and is not what people expect from something with a web UI.
+
+Edict runs under the token of the administrator who launched it. It therefore
+lives only for the duration of that person's logon session. There is no service
+install, no IIS hosting, no container, and no always-on URL.
+
+Deployment is: copy a self-contained build to any domain member machine, sign in
+as the administrator whose rights should be used, run the executable, and browse
+to localhost. `publish.ps1` produces that build.
+
+The domain controller is explicitly not a target. Any domain member with the
+Group Policy management tools works, and a DC should not also be a web host.
+
+Containers are ruled out on both counts: Linux containers cannot run
+`powershell.exe` or the GroupPolicy module at all, and a Windows container would
+have to act through a gMSA — a service account, which is the thing D4 exists to
+avoid.
+
+If Edict ever needs to be always-on and reachable from another machine, that is
+not a packaging change. It requires the credential-prompt identity model, and
+D4 has to be reopened and rewritten first.
