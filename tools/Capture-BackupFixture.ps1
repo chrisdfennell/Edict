@@ -64,7 +64,45 @@ if ([string]::IsNullOrWhiteSpace($Domain)) {
     throw 'No domain was supplied and this machine does not report one.'
 }
 
-$existing = Get-GPO -Name $gpoName -Domain $Domain -ErrorAction SilentlyContinue
+Write-Host ''
+Write-Host "Running on $env:COMPUTERNAME against $Domain"
+
+# Check reachability before touching the GroupPolicy module, which reports an
+# unreachable domain as a raw COM exception that says nothing useful.
+try {
+    $rootDse = New-Object System.DirectoryServices.DirectoryEntry("LDAP://$Domain/RootDSE")
+    # RefreshCache forces the bind now and reports the real directory error.
+    # Reading a property instead binds lazily and fails as "cannot index into a
+    # null array", which tells the operator nothing.
+    $rootDse.RefreshCache()
+}
+catch {
+    throw @"
+Cannot reach a domain controller for '$Domain' from $env:COMPUTERNAME.
+
+Run this on a machine that can: the domain controller itself is simplest. A
+domain-joined workstation works too, provided it can locate a DC and has the
+Group Policy management tools installed.
+
+Underlying error: $($_.Exception.Message)
+"@
+}
+
+# -ErrorAction does not suppress the COM exceptions these cmdlets throw, so the
+# "does it already exist" check has to be a real try/catch.
+$existing = $null
+
+try {
+    $existing = Get-GPO -Name $gpoName -Domain $Domain -ErrorAction Stop
+}
+catch [Microsoft.GroupPolicy.GPNotFoundException] {
+    # Expected: it does not exist yet, which is what we want.
+}
+catch {
+    if ($_.Exception.Message -notmatch 'was not found|does not exist') {
+        throw "Could not check whether '$gpoName' already exists: $($_.Exception.Message)"
+    }
+}
 
 if ($existing) {
     throw "'$gpoName' already exists (created $($existing.CreationTime)). Remove it first, or it may not be ours."
