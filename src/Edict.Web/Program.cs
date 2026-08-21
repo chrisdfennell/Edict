@@ -8,7 +8,20 @@ using MudBlazor.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-ConfigureBindings(builder);
+// Edict runs as a Windows service under the administrator's own account, so the
+// process token is that administrator's and every domain call is genuinely theirs
+// (DECISIONS.md D12). UseWindowsService is a no-op when started from a console,
+// so development is unaffected.
+builder.Host.UseWindowsService(options => options.ServiceName = "Edict");
+
+// Listening endpoints and the HTTPS certificate come from the Kestrel section of
+// configuration, not from code. deploy/Install-Edict.ps1 writes the deployed one.
+var httpsPort = builder.Configuration.GetValue<int?>("Edict:HttpsPort");
+
+if (httpsPort is not null)
+{
+    builder.Services.AddHttpsRedirection(options => options.HttpsPort = httpsPort);
+}
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddMudServices();
@@ -22,7 +35,9 @@ builder.Services.AddSingleton<IAuthorizationHandler, ProcessIdentityHandler>();
 builder.Services.AddAuthorization(options =>
 {
     // Every endpoint, including the Blazor hub, requires the caller to be the
-    // account Edict runs as. See DECISIONS.md D4.
+    // account Edict runs as. Now that Edict is reachable across the domain this
+    // is the whole access control model, not a belt-and-braces check.
+    // See DECISIONS.md D12.
     var policy = new AuthorizationPolicyBuilder()
         .RequireAuthenticatedUser()
         .AddRequirements(new ProcessIdentityRequirement())
@@ -39,6 +54,11 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/error", createScopeForErrors: true);
 }
 
+if (httpsPort is not null)
+{
+    app.UseHttpsRedirection();
+}
+
 app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -47,20 +67,3 @@ app.UseAntiforgery();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 app.Run();
-
-// Localhost always; an additional hostname only when one is configured
-// explicitly. Edict assumes no public exposure.
-static void ConfigureBindings(WebApplicationBuilder builder)
-{
-    var port = builder.Configuration.GetValue("Edict:Port", 5187);
-    var hostname = builder.Configuration["Edict:AdditionalHostname"];
-
-    var urls = new List<string> { $"http://localhost:{port}" };
-
-    if (!string.IsNullOrWhiteSpace(hostname))
-    {
-        urls.Add($"http://{hostname}:{port}");
-    }
-
-    builder.WebHost.UseUrls([.. urls]);
-}

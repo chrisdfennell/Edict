@@ -32,50 +32,84 @@ Then open <http://localhost:5187>.
 
 ### Who Edict acts as
 
-Edict runs **as** the signed-in administrator and never impersonates. Every
-LDAP and SYSVOL operation happens under the process's own token, which is what
-makes the AD audit log name the right person. See `DECISIONS.md` D4 for why
-impersonation was rejected.
+Edict runs **as** a named administrator and never impersonates. Every LDAP and
+SYSVOL operation happens under that account's own token, which is what makes the
+AD audit log name the right person. See `DECISIONS.md` D4 and D12.
 
-Because the process identity *is* the actor, Edict rejects any authenticated
-caller who is not the account it runs as. Run it under your own admin account.
+Because the process identity *is* the actor, Edict refuses any authenticated
+caller who is not the account it runs as, and logs the refusal by name. That is
+the entire access control model — there are no roles and no second user.
 
 ### Configuration
 
-`src/Edict.Web/appsettings.json`:
+`appsettings.json` for development, `appsettings.Production.json` for a deployed
+install. `Install-Edict.ps1` writes the latter.
 
 | Key | Meaning |
 | --- | --- |
-| `Edict:Port` | Listening port. Default 5187. |
-| `Edict:AdditionalHostname` | An extra hostname to bind alongside localhost. Empty by default — localhost only. |
+| `Kestrel:Endpoints` | Listening addresses and the HTTPS certificate. Standard ASP.NET Core Kestrel configuration. |
+| `Edict:HttpsPort` | Enables HTTP-to-HTTPS redirection and names the port to redirect to. Omit for plain HTTP. |
 | `GroupPolicy:Domain` | Domain to manage. Empty means the machine's own domain. |
 | `GroupPolicy:TimeoutSeconds` | How long a single PowerShell call may run. |
 
-There is no HTTPS binding and no public exposure is assumed.
+Development defaults to `http://localhost:5187` with no HTTPS.
 
 ## Deploying it
 
-Edict is launched, not installed. Because it runs as the administrator who
-started it (see above), it exists only while that person is signed in — there is
-no service, no IIS site, no container, and no always-on URL.
+Edict installs as a Windows service running under your own administrator
+account, reachable over HTTPS from anywhere on the domain.
 
-Build a self-contained copy:
+Build, then install:
 
 ```powershell
 .\publish.ps1
+
+cd deploy
+.\Install-Edict.ps1 -Hostname ad.contoso.com `
+                    -ServiceAccount CONTOSO\gpo-admin -WhatIf
 ```
 
-That produces a single executable plus `appsettings.json` and `wwwroot` in
-`artifacts/publish`, with no .NET runtime required on the target. Copy that
-folder to any domain member machine that has the Group Policy management tools,
-sign in as the administrator whose rights Edict should use, run
-`Edict.Web.exe`, and browse to <http://localhost:5187>.
+`-WhatIf` prints everything the script would do and changes nothing. Drop it to
+run for real. The script is idempotent — run it again to upgrade an install.
 
-**Not the domain controller.** Any domain member works, and a DC should not also
-be running a web listener. **Not a container** either: Linux containers cannot
-run `powershell.exe` or the GroupPolicy module, and a Windows container would
-have to act through a gMSA — a service account, which is exactly what the
-identity model exists to avoid.
+It prompts once for the account's password, which Windows stores as an LSA
+secret. Edict never sees or stores it.
+
+What it does, each step skippable:
+
+1. Copies the published build to `C:\Program Files\Edict`.
+2. Finds or creates an HTTPS certificate for the hostname, and grants the
+   service account read access to its private key.
+3. Adds a DNS record. `-SkipDns`
+4. Registers `HTTP/<hostname>` as an SPN against the account, so Kerberos works
+   rather than silently falling back to NTLM. `-SkipSpn`
+5. Opens the firewall on the domain profile only. `-SkipFirewall`
+6. Writes `appsettings.Production.json`.
+7. Grants "Log on as a service", creates the service, and starts it.
+
+`Uninstall-Edict.ps1` removes the service, firewall rules and SPN, and optionally
+the DNS record and files.
+
+### If you install on a domain controller
+
+User rights on a DC are usually governed by the Default Domain Controllers
+Policy. If that GPO defines "Log on as a service", the installer's local grant
+is reverted at the next policy refresh and the service stops starting — with no
+obvious cause. The installer detects a DC and tells you to check:
+
+```powershell
+gpresult /scope computer /v | Select-String "Log on as a service"
+```
+
+If it is defined there, add the account to it in that GPO instead.
+
+### Certificate trust
+
+If the installer created a self-signed certificate, it exports the public half to
+`edict-https.cer` in the install folder. Distribute it to Trusted Root
+Certification Authorities via Group Policy, or browsers warn on every visit. If
+you have AD CS, issue a certificate for the hostname into `LocalMachine\My`
+before installing and the script will find and use it.
 
 ## What Slice 1 shows
 

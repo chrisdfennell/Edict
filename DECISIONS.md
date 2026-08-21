@@ -64,6 +64,12 @@ different failure modes and two different rollback stories.
 
 ## D4 — Identity: the app runs as the admin. No impersonation.
 
+> **Superseded by D12.** The conclusion below — Edict acts as the administrator
+> and never impersonates — still holds and is still the core of the design. What
+> changed is that Edict is reachable across the domain rather than bound to
+> localhost, which changes *how* it comes to hold that token. The analysis of why
+> impersonation and delegation were rejected is unchanged and worth reading first.
+
 Windows Authentication over Negotiate yields an *impersonation-level* token.
 Every operation Edict performs is an outbound hop — LDAP to the DC, SMB to
 SYSVOL — and under an impersonation-level token those hop as `ANONYMOUS` and
@@ -148,6 +154,10 @@ configuration.
 
 ## D11 — Edict is an interactive application, not a service
 
+> **Superseded by D12.** Edict is now installed as a Windows service so it can
+> be reached from a browser anywhere on the domain. The container reasoning here
+> still stands.
+
 A consequence of D4 that is worth stating outright, because it shapes
 deployment and is not what people expect from something with a web UI.
 
@@ -170,3 +180,78 @@ avoid.
 If Edict ever needs to be always-on and reachable from another machine, that is
 not a packaging change. It requires the credential-prompt identity model, and
 D4 has to be reopened and rewritten first.
+
+## D12 — Edict is a Windows service running as the administrator's own account
+
+Supersedes the localhost-only, launch-it-yourself model of D4 and D11. The
+requirement changed: Edict has to be reachable from a browser anywhere on the
+domain, at a name like `https://ad.contoso.com`.
+
+That reintroduces the double hop D4 solved by being a desktop process. Three
+ways out were considered:
+
+1. **Service running as the administrator's own account.** Windows stores the
+   password as an LSA secret and hands the process a primary token with network
+   credentials. The process genuinely *is* that administrator, permanently.
+2. **Credential prompt per session.** A low-privilege service account hosts the
+   app; the operator supplies a password; `LogonUser` yields a primary token that
+   is used for the session. More code, and a privileged token lives in a shared
+   process.
+3. **Kerberos delegation (KCD/RBCD).** No stored credentials, but the host gains
+   the right to act as users against a domain controller — if it is compromised,
+   the domain is. It also fails outright for accounts in Protected Users or
+   flagged "sensitive and cannot be delegated", which is exactly how Domain
+   Admins should be configured.
+
+**Chosen: option 1.** It is the smallest change, it preserves D4's core property
+that the actor is a named human, it introduces no secret handling of our own —
+Windows owns the credential — and it avoids granting delegation rights against a
+domain controller.
+
+Consequences:
+
+- The authorization model is unchanged and now carries the full weight.
+  `ProcessIdentityHandler` requires the authenticated browser caller to be the
+  same account the service runs as. Every other caller is refused and logged by
+  name. There is no role system and no second user; that is deliberate for a
+  single-admin tool.
+- Password rotation on that account breaks the service until the credential is
+  updated. This is the standing cost of the choice.
+- If a second administrator ever needs access, option 1 does not stretch. That is
+  option 2, and it is a rewrite of the identity layer rather than a config change.
+
+## D13 — Deployed on the domain controller, at the operator's direction
+
+The brief specified a domain member server, and a web listener on a domain
+controller is additional attack surface on the most sensitive machine in the
+domain. The concern was raised twice and the operator chose `DC01`, which
+is the only always-on server in this environment. Recorded rather than
+re-litigated.
+
+One consequence is smaller than it looks: the LSA secret holding the service
+account's password adds nothing to the blast radius *on a DC specifically*, since
+a domain controller already stores every secret in the domain. Anything able to
+read it there already owns everything. The listener itself remains the real cost.
+
+One consequence is larger than it looks: **user rights on a domain controller are
+governed by the Default Domain Controllers Policy.** If that GPO defines "Log on
+as a service", the local grant made by the installer is reverted at the next
+policy refresh and the service silently stops starting. `Install-Edict.ps1`
+detects a DC and prints the check rather than working around it.
+
+## D14 — HTTPS, and endpoints configured rather than coded
+
+Once Edict is reachable across the network, Blazor Server ships the entire UI
+state over the wire — GPO contents, security filtering, and eventually policy
+diffs. Plain HTTP was defensible when the binding was localhost-only. It is not
+now.
+
+Listening endpoints and the certificate come from the `Kestrel` section of
+configuration rather than from code, which is the framework's own supported
+mechanism and keeps deployment shape out of the binary.
+`Install-Edict.ps1` writes `appsettings.Production.json` and finds or creates the
+certificate.
+
+A self-signed certificate is created when no suitable one exists, and its public
+half is exported for distribution to Trusted Root Certification Authorities via
+Group Policy — which the tool will eventually be able to do itself.
