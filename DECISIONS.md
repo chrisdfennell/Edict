@@ -331,3 +331,24 @@ Filtering by Computer or User includes policies declared for both, which is
 about a third of the real store. Excluding them would silently hide settings the
 operator can legitimately configure on that side.
 
+## D19 — Interactivity is declared globally, not per page
+
+Registering interactive server components and mapping the render mode endpoint is
+not enough: in a .NET 8+ Blazor Web App every component renders as **static
+server-side HTML** unless a render mode is actually declared on it.
+
+The failure mode is quiet and misleading. Prerendering still runs, so
+`OnInitializedAsync` executes and the page fills with real data — it looks
+completely working. But nothing is wired up: no button, search box, filter or
+sort does anything at all, with no error anywhere. Edict shipped in this state
+through two slices before anyone clicked a button.
+
+`@rendermode="InteractiveServer"` is therefore declared once on `<Routes />` and
+`<HeadOutlet />` in `App.razor`, covering the whole application, rather than
+being repeated per page where a new page could silently be forgotten.
+
+The symptom to remember: a page that displays correct data but ignores every
+interaction is not a broken event handler, it is a missing render mode. Confirm
+by looking for `<!--Blazor:{"type":"server"` markers in the served HTML — if
+there are none, nothing on the page is interactive.
+
