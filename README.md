@@ -59,11 +59,17 @@ Development defaults to `http://localhost:5187` with no HTTPS.
 Edict installs as a Windows service running under your own administrator
 account, reachable over HTTPS from anywhere on the domain.
 
+**Run the installer on the machine that will host Edict.** It installs locally —
+local files, local service, local certificate, local firewall rule — so running
+it from your workstation installs Edict onto your workstation. Copy the
+published build and the `deploy` folder to the host first.
+
 Build, then install:
 
 ```powershell
 .\publish.ps1
 
+# copy artifacts\publish and deploy\ to the host machine, then there:
 cd deploy
 .\Install-Edict.ps1 -Hostname ad.contoso.com `
                     -ServiceAccount CONTOSO\gpo-admin -WhatIf
@@ -80,9 +86,11 @@ What it does, each step skippable:
 1. Copies the published build to `C:\Program Files\Edict`.
 2. Finds or creates an HTTPS certificate for the hostname, and grants the
    service account read access to its private key.
-3. Adds a DNS record. `-SkipDns`
+3. Adds a DNS record, targeting the logon server unless you pass
+   `-DnsServer`. A failure here warns and continues — DNS is a convenience,
+   not a prerequisite. `-SkipDns`
 4. Registers `HTTP/<hostname>` as an SPN against the account, so Kerberos works
-   rather than silently falling back to NTLM. `-SkipSpn`
+   rather than silently falling back to NTLM. Also non-fatal. `-SkipSpn`
 5. Opens the firewall on the domain profile only. `-SkipFirewall`
 6. Writes `appsettings.Production.json`.
 7. Grants "Log on as a service", creates the service, and starts it.

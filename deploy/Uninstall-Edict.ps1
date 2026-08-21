@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Removes Edict and the domain objects Install-Edict.ps1 created.
 
@@ -32,6 +32,21 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+# Module auto-loading inherits -WhatIf and then narrates every alias it defines,
+# which buries the actual plan in noise. Import-Module has no -WhatIf parameter in
+# Windows PowerShell 5.1, so suppress the preference around the imports instead.
+# ShouldProcess is unaffected: it still returns false for a dry run.
+$savedWhatIfPreference = $WhatIfPreference
+$WhatIfPreference = $false
+try {
+    foreach ($module in @('CimCmdlets', 'NetSecurity', 'DnsServer', 'PKI')) {
+        Import-Module $module -ErrorAction SilentlyContinue
+    }
+}
+finally {
+    $WhatIfPreference = $savedWhatIfPreference
+}
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
@@ -67,7 +82,12 @@ foreach ($ruleName in @('Edict (HTTPS)', 'Edict (HTTP redirect)')) {
 $spn = "HTTP/$Hostname"
 
 if ($PSCmdlet.ShouldProcess("$spn on $ServiceAccount", 'Remove SPN')) {
-    $result = & setspn.exe -D $spn $ServiceAccount 2>&1 | Out-String
+    # See the note in Install-Edict.ps1: native stderr plus 2>&1 plus
+    # $ErrorActionPreference 'Stop' is a terminating error we do not want here.
+    $result = & {
+        $ErrorActionPreference = 'Continue'
+        & setspn.exe -D $spn $ServiceAccount 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+    }
 
     if ($LASTEXITCODE -eq 0) {
         Write-Host "Removed $spn."

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Installs Edict as a Windows service reachable over HTTPS from anywhere on the
     domain.
@@ -17,7 +17,7 @@
       1. Copies the published build to -InstallPath.
       2. Finds or creates an HTTPS certificate for -Hostname, and grants the
          service account read access to its private key.
-      3. Adds a DNS record for -Hostname.                        (-SkipDns)
+      3. Adds a DNS record for -Hostname on -DnsServer.          (-SkipDns)
       4. Registers the HTTP SPN against the service account.     (-SkipSpn)
       5. Opens the firewall for the chosen ports.                (-SkipFirewall)
       6. Writes appsettings.Production.json.
@@ -58,6 +58,8 @@ param(
 
     [string] $IPAddress,
 
+    [string] $DnsServer,
+
     [switch] $SkipDns,
     [switch] $SkipSpn,
     [switch] $SkipFirewall
@@ -65,6 +67,21 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+# Module auto-loading inherits -WhatIf and then narrates every alias it defines,
+# which buries the actual plan in noise. Import-Module has no -WhatIf parameter in
+# Windows PowerShell 5.1, so suppress the preference around the imports instead.
+# ShouldProcess is unaffected: it still returns false for a dry run.
+$savedWhatIfPreference = $WhatIfPreference
+$WhatIfPreference = $false
+try {
+    foreach ($module in @('CimCmdlets', 'NetSecurity', 'DnsServer', 'PKI')) {
+        Import-Module $module -ErrorAction SilentlyContinue
+    }
+}
+finally {
+    $WhatIfPreference = $savedWhatIfPreference
+}
 
 function Write-Step {
     param([string] $Message)
@@ -108,26 +125,49 @@ catch {
     throw "Could not resolve '$ServiceAccount'. Use DOMAIN\username form."
 }
 
+# ProductType rather than Win32_ComputerSystem: a registry read needs no module,
+# so it cannot drag CIM into a -WhatIf run.
+#   LanmanNT = domain controller, ServerNT = member server, WinNT = workstation
+$productType = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\ProductOptions').ProductType
+$isDomainController = $productType -eq 'LanmanNT'
+
+$role = switch ($productType) {
+    'LanmanNT' { 'domain controller' }
+    'ServerNT' { 'member server' }
+    default { 'workstation' }
+}
+
+Write-Note "Installing on   : $env:COMPUTERNAME ($role)"
 Write-Note "Service account : $ServiceAccount ($accountSid)"
 Write-Note "Hostname        : $Hostname"
 Write-Note "Install path    : $InstallPath"
 Write-Note "Ports           : $HttpPort (redirects) / $HttpsPort (HTTPS)"
 
-# Edict is being installed on a domain controller in this deployment. User rights
-# on a DC are usually governed by the Default Domain Controllers Policy, which can
-# revert a local grant at the next policy refresh. Flagged rather than worked
-# around silently — see the note printed at the end.
-$isDomainController = (Get-CimInstance Win32_ComputerSystem).DomainRole -in @(4, 5)
-if ($isDomainController) {
-    Write-Note 'This machine is a domain controller.'
+# Edict is installed on the machine this script runs on. Getting that wrong is
+# easy and the symptoms are confusing, so say it plainly.
+if ($productType -eq 'WinNT') {
+    Write-Warn @"
+$env:COMPUTERNAME is a workstation. Edict installs onto the machine this script
+runs on, and is only reachable while that machine is powered on and connected.
+If you meant to host Edict elsewhere, copy the published build and this deploy
+folder to that machine and run the script there.
+"@
 }
 
-$credential = Get-Credential -UserName $ServiceAccount `
-    -Message "Password for $ServiceAccount. Windows stores this as an LSA secret; Edict never sees it."
+# A dry run has no business asking for a Domain Admin password.
+$credential = $null
 
-if ($credential.UserName -ne $ServiceAccount) {
-    Write-Warn "Using '$($credential.UserName)' from the prompt rather than '$ServiceAccount'."
-    $ServiceAccount = $credential.UserName
+if ($WhatIfPreference) {
+    Write-Note 'Dry run: skipping the password prompt.'
+}
+else {
+    $credential = Get-Credential -UserName $ServiceAccount `
+        -Message "Password for $ServiceAccount. Windows stores this as an LSA secret; Edict never sees it."
+
+    if ($credential.UserName -ne $ServiceAccount) {
+        Write-Warn "Using '$($credential.UserName)' from the prompt rather than '$ServiceAccount'."
+        $ServiceAccount = $credential.UserName
+    }
 }
 
 # --- 1. Copy files -----------------------------------------------------------
@@ -229,20 +269,49 @@ else {
     $zone = $Hostname.Substring($Hostname.IndexOf('.') + 1)
     $leaf = $Hostname.Substring(0, $Hostname.IndexOf('.'))
 
+    # The DnsServer cmdlets are RSAT tools and will happily be present on a machine
+    # that is not itself a DNS server, where they fail with RPC errors. Target the
+    # logon server unless told otherwise.
+    if (-not $DnsServer) {
+        # LOGONSERVER arrives as \\NAME; Split-Path -Leaf strips the prefix.
+        $DnsServer = if ($env:LOGONSERVER) { Split-Path $env:LOGONSERVER -Leaf } else { $env:COMPUTERNAME }
+    }
+
     if (-not $IPAddress) {
         $IPAddress = (Get-NetIPAddress -AddressFamily IPv4 |
             Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
             Select-Object -First 1).IPAddress
     }
 
-    $existingRecord = Get-DnsServerResourceRecord -ZoneName $zone -Name $leaf -ErrorAction SilentlyContinue
+    Write-Note "DNS server: $DnsServer"
 
-    if ($existingRecord) {
-        Write-Note "A record for '$leaf' already exists in '$zone'. Leaving it alone."
+    # DNS is a convenience, not a prerequisite. A failure here must not abort an
+    # install that is otherwise fine — and these cmdlets surface connection
+    # failures in a way -ErrorAction does not always suppress.
+    try {
+        $existingRecord = Get-DnsServerResourceRecord `
+            -ComputerName $DnsServer -ZoneName $zone -Name $leaf -ErrorAction Stop
+
+        if ($existingRecord) {
+            Write-Note "A record for '$leaf' already exists in '$zone'. Leaving it alone."
+        }
     }
-    elseif ($PSCmdlet.ShouldProcess("$Hostname -> $IPAddress", 'Add DNS A record')) {
-        Add-DnsServerResourceRecordA -ZoneName $zone -Name $leaf -IPv4Address $IPAddress
-        Write-Note "Added $Hostname -> $IPAddress."
+    catch {
+        $existingRecord = $null
+    }
+
+    if (-not $existingRecord) {
+        if ($PSCmdlet.ShouldProcess("$Hostname -> $IPAddress on $DnsServer", 'Add DNS A record')) {
+            try {
+                Add-DnsServerResourceRecordA `
+                    -ComputerName $DnsServer -ZoneName $zone -Name $leaf -IPv4Address $IPAddress -ErrorAction Stop
+                Write-Note "Added $Hostname -> $IPAddress."
+            }
+            catch {
+                Write-Warn "Could not add the DNS record on '$DnsServer': $($_.Exception.Message)"
+                Write-Warn "Add it by hand, or re-run with -DnsServer <your DNS server>. Everything else continues."
+            }
+        }
     }
 }
 
@@ -255,14 +324,33 @@ else {
     Write-Step "Registering the HTTP service principal name for $Hostname"
 
     $spn = "HTTP/$Hostname"
-    $query = & setspn.exe -Q $spn 2>&1 | Out-String
 
-    if ($query -match [regex]::Escape($spn)) {
+    # setspn writes diagnostics to stderr, and 2>&1 under $ErrorActionPreference
+    # 'Stop' turns those into a terminating error. An SPN we cannot register is
+    # not worth aborting an otherwise good install over — Kerberos falls back to
+    # NTLM, which still authenticates — so relax the preference and judge by exit
+    # code instead.
+    $query = & {
+        $ErrorActionPreference = 'Continue'
+        # ToString() on the redirected stream yields the tool's own text rather
+        # than PowerShell's full error-record rendering.
+        & setspn.exe -Q $spn 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+    }
+
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warn "Could not query service principal names (setspn exit code $LASTEXITCODE)."
+        Write-Warn $query.Trim()
+        Write-Warn 'Register it later, or Kerberos falls back to NTLM. Continuing.'
+    }
+    elseif ($query -match [regex]::Escape($spn)) {
         Write-Note "$spn is already registered:"
         Write-Note ($query -split "`n" | Where-Object { $_ -match 'CN=' } | Select-Object -First 1)
     }
     elseif ($PSCmdlet.ShouldProcess("$spn on $ServiceAccount", 'Register SPN')) {
-        $result = & setspn.exe -S $spn $ServiceAccount 2>&1 | Out-String
+        $result = & {
+            $ErrorActionPreference = 'Continue'
+            & setspn.exe -S $spn $ServiceAccount 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+        }
 
         if ($LASTEXITCODE -eq 0) {
             Write-Note "Registered $spn."

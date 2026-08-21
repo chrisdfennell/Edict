@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Produces a self-contained Edict build that can be copied to any domain member
     machine and run without installing anything.
