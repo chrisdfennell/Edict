@@ -352,3 +352,29 @@ interaction is not a broken event handler, it is a missing render mode. Confirm
 by looking for `<!--Blazor:{"type":"server"` markers in the served HTML — if
 there are none, nothing on the page is interactive.
 
+## D20 — We never author Backup.xml or manifest.xml. Microsoft's tooling does.
+
+A GPO backup folder contains several files whose exact shape `Import-GPO`
+depends on: `Backup.xml`, `bkupInfo.xml`, `gpreport.xml`, `manifest.xml`, and the
+CSE payloads under `DomainSysvol\`. Getting any of them subtly wrong produces an
+import that appears to succeed and configures nothing — the failure this project
+exists to design out.
+
+So we do not write them. The write path always starts from a backup folder that
+`Backup-GPO` produced, and Edict mutates only the payload files whose format it
+has actually proven — currently `registry.pol` alone.
+
+- **Modifying an existing GPO:** the mandatory pre-write `Backup-GPO` (D2) is the
+  seed. Copy it, replace `registry.pol`, import.
+- **Creating a new GPO:** `New-GPO` makes an empty one, `Backup-GPO` produces a
+  valid empty backup folder, we add `registry.pol` to it, and import. The new GPO
+  exists but is unlinked and empty for the few seconds in between, so it applies
+  to nothing even if the import then fails.
+
+This means the only binary or XML format Edict is ever responsible for producing
+is one whose reader/writer round-trips a Windows-authored file byte for byte.
+Everything else is Microsoft's own output, copied.
+
+The cost is that a write requires a GPO to exist first, so creation is two steps
+rather than one. That is a good trade for never hand-authoring a manifest.
+
