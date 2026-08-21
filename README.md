@@ -98,6 +98,34 @@ What it does, each step skippable:
 `Uninstall-Edict.ps1` removes the service, firewall rules and SPN, and optionally
 the DNS record and files.
 
+### If the script will not run
+
+```
+Install-Edict.ps1 cannot be loaded. The file ... is not digitally signed.
+```
+
+That is PowerShell's execution policy, not a problem with the script. Copying
+files to a server over the network usually tags them mark-of-the-web, and the
+Windows Server default policy of `RemoteSigned` then refuses them.
+
+Diagnose:
+
+```powershell
+Get-ExecutionPolicy -List
+Get-Item .\*.ps1 -Stream * | Select-Object FileName, Stream
+```
+
+- A `Zone.Identifier` stream: `Unblock-File .\*.ps1`
+- `AllSigned` against `LocalMachine`: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`
+- `AllSigned` against `MachinePolicy` or `UserPolicy`: enforced by Group Policy,
+  which outranks both of the above. Sign the scripts with a code-signing
+  certificate trusted on that machine. Execution policy governs script files but
+  not commands typed into the console, so the signing commands themselves will
+  run.
+
+Re-copying a new build re-tags the files, so `Unblock-File` is worth running as a
+habit after each copy.
+
 ### If you install on a domain controller
 
 User rights on a DC are usually governed by the Default Domain Controllers
