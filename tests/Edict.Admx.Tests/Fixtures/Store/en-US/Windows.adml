@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources revision="1.0" schemaVersion="1.0"
+                           xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Windows</displayName>
+  <description>Test stand-in for Windows.adml</description>
+  <resources>
+    <stringTable>
+      <string id="WindowsComponents">Windows Components</string>
+      <string id="System">System</string>
+      <string id="Logon">Logon</string>
+      <string id="SUPPORTED_Win2k">At least Windows 2000</string>
+      <string id="SUPPORTED_WindowsXPSP2">At least Windows XP Professional with SP2</string>
+    </stringTable>
+    <presentationTable />
+  </resources>
+</policyDefinitionResources>

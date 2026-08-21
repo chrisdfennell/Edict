@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources revision="1.0" schemaVersion="1.0"
+                           xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Edict edge cases</displayName>
+  <description>Fixture</description>
+  <resources>
+    <stringTable>
+      <string id="Root">Root Category</string>
+      <string id="Child">Child Category</string>
+      <string id="CycleA">Cycle A</string>
+      <string id="CycleB">Cycle B</string>
+      <string id="SUPPORTED_Edge">At least Edict 1.0</string>
+      <string id="AllElements">Every element kind</string>
+      <string id="AllElements_Help">This setting exists to exercise every element kind the ADMX schema allows.
+
+It has deliberate line breaks so that trimming behaviour is visible.</string>
+      <string id="WithValues">Explicit values and lists</string>
+      <string id="BadPrefix">Undeclared prefix</string>
+      <string id="MissingCategory">Missing category</string>
+      <string id="InCycle">Inside a category cycle</string>
+      <string id="AbsentNamespace">References an unloaded namespace</string>
+      <string id="OptionOne">First option</string>
+      <string id="OptionTwo">Second option</string>
+      <string id="OptionClear">Clear the value</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="AllElements">
+        <checkBox refId="BoolElement" defaultChecked="true">Enable the thing</checkBox>
+        <decimalTextBox refId="DecimalElement" defaultValue="10">How many things</decimalTextBox>
+        <longDecimalTextBox refId="LongElement" defaultValue="100">A larger number</longDecimalTextBox>
+        <textBox refId="TextElement">
+          <label>Some text</label>
+          <defaultValue>a default</defaultValue>
+        </textBox>
+        <multiTextBox refId="MultiElement">Several lines</multiTextBox>
+        <dropdownList refId="EnumElement" defaultItem="0">Pick one</dropdownList>
+        <listBox refId="ListElement">A list of things</listBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Deliberately awkward definitions: every element kind, explicit enabled/disabled
+  values and lists, a category cycle, an undeclared prefix, a reference to a
+  namespace that is not loaded, and a string that does not exist. All of these
+  occur in real stores and none of them should cost the operator the catalogue.
+-->
+<policyDefinitions revision="1.0" schemaVersion="1.0"
+                   xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="edge" namespace="Edict.Test.Edge" />
+    <using prefix="absent" namespace="Edict.Test.NotLoaded" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_Edge" displayName="$(string.SUPPORTED_Edge)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="Root" displayName="$(string.Root)" />
+    <category name="Child" displayName="$(string.Child)">
+      <parentCategory ref="Root" />
+    </category>
+    <category name="CycleA" displayName="$(string.CycleA)">
+      <parentCategory ref="CycleB" />
+    </category>
+    <category name="CycleB" displayName="$(string.CycleB)">
+      <parentCategory ref="CycleA" />
+    </category>
+  </categories>
+  <policies>
+
+    <policy name="AllElements" class="Machine" displayName="$(string.AllElements)"
+            explainText="$(string.AllElements_Help)" presentation="$(presentation.AllElements)"
+            key="Software\Policies\Edict\Test">
+      <parentCategory ref="Child" />
+      <supportedOn ref="edge:SUPPORTED_Edge" />
+      <elements>
+        <boolean id="BoolElement" valueName="BoolValue">
+          <trueValue><decimal value="1" /></trueValue>
+          <falseValue><decimal value="0" /></falseValue>
+        </boolean>
+        <decimal id="DecimalElement" valueName="DecimalValue" minValue="1" maxValue="99" required="true" />
+        <longDecimal id="LongElement" valueName="LongValue" />
+        <text id="TextElement" valueName="TextValue" maxLength="255" expandable="true" />
+        <multiText id="MultiElement" valueName="MultiValue" />
+        <enum id="EnumElement" valueName="EnumValue">
+          <item displayName="$(string.OptionOne)">
+            <value><decimal value="1" /></value>
+          </item>
+          <item displayName="$(string.OptionTwo)">
+            <value><string>two</string></value>
+          </item>
+          <item displayName="$(string.OptionClear)">
+            <value><delete /></value>
+          </item>
+        </enum>
+        <list id="ListElement" key="Software\Policies\Edict\List" valuePrefix="Item" explicitValue="true" />
+      </elements>
+    </policy>
+
+    <policy name="WithValues" class="User" displayName="$(string.WithValues)"
+            key="Software\Policies\Edict\Test" valueName="MainValue">
+      <parentCategory ref="Root" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><delete /></disabledValue>
+      <enabledList defaultKey="Software\Policies\Edict\Extra">
+        <item valueName="ExtraOn"><value><decimal value="1" /></value></item>
+        <item key="Software\Policies\Edict\Other" valueName="OtherOn">
+          <value><string>yes</string></value>
+        </item>
+      </enabledList>
+      <disabledList defaultKey="Software\Policies\Edict\Extra">
+        <item valueName="ExtraOn"><value><delete /></value></item>
+      </disabledList>
+    </policy>
+
+    <policy name="BadPrefix" class="Machine" displayName="$(string.BadPrefix)"
+            key="Software\Policies\Edict\Test" valueName="BadPrefixValue">
+      <parentCategory ref="nosuchprefix:Something" />
+    </policy>
+
+    <policy name="MissingCategory" class="Machine" displayName="$(string.MissingCategory)"
+            key="Software\Policies\Edict\Test" valueName="MissingCategoryValue">
+      <parentCategory ref="DoesNotExist" />
+    </policy>
+
+    <policy name="InCycle" class="Machine" displayName="$(string.InCycle)"
+            key="Software\Policies\Edict\Test" valueName="InCycleValue">
+      <parentCategory ref="CycleA" />
+    </policy>
+
+    <policy name="MissingString" class="Machine" displayName="$(string.NoSuchString)"
+            key="Software\Policies\Edict\Test" valueName="MissingStringValue">
+      <parentCategory ref="Root" />
+    </policy>
+
+    <policy name="AbsentNamespace" class="Machine" displayName="$(string.AbsentNamespace)"
+            key="Software\Policies\Edict\Test" valueName="AbsentValue">
+      <parentCategory ref="Root" />
+      <supportedOn ref="absent:SUPPORTED_Nowhere" />
+    </policy>
+
+  </policies>
+</policyDefinitions>

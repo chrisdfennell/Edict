@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Has no matching .adml, so its display names cannot be localized. -->
+<policyDefinitions revision="1.0" schemaVersion="1.0"
+                   xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="orphan" namespace="Edict.Test.Orphan" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <categories>
+    <category name="OrphanCategory" displayName="$(string.OrphanCategory)" />
+  </categories>
+  <policies>
+    <policy name="OrphanPolicy" class="Machine" displayName="$(string.OrphanPolicy)"
+            key="Software\Policies\Edict\Orphan" valueName="OrphanValue">
+      <parentCategory ref="OrphanCategory" />
+    </policy>
+  </policies>
+</policyDefinitions>

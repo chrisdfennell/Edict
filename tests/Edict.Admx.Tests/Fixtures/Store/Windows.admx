@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A minimal stand-in for the real Windows.admx. The real file is enormous and
+  changes between Windows releases; these tests only need it to declare the
+  Microsoft.Policies.Windows namespace, the categories other files parent onto,
+  and the supported-on definitions they reference.
+-->
+<policyDefinitions revision="1.0" schemaVersion="1.0"
+                   xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="windows" namespace="Microsoft.Policies.Windows" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_Win2k" displayName="$(string.SUPPORTED_Win2k)" />
+      <definition name="SUPPORTED_WindowsXPSP2" displayName="$(string.SUPPORTED_WindowsXPSP2)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="WindowsComponents" displayName="$(string.WindowsComponents)" />
+    <category name="System" displayName="$(string.System)" />
+    <category name="Logon" displayName="$(string.Logon)">
+      <parentCategory ref="System" />
+    </category>
+  </categories>
+  <policies />
+</policyDefinitions>
