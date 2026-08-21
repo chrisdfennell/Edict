@@ -430,3 +430,47 @@ Any code that copies a backup folder therefore copies the directory tree wholesa
 rather than enumerating and copying file by file, and a test asserts that
 `manifest.xml` survives the round trip.
 
+## D22 — Import-GPO copies only what Backup.xml declares, so adding a file is not enough
+
+Found by running the write path against a live domain. `Import-GPO` reported
+success and configured nothing: no error, no event, exactly the silent no-op this
+project exists to design out. Edict's read-back caught it.
+
+`Backup.xml` enumerates each Client Side Extension and the files backed up for it.
+The marker is the `bkp:Location` attribute, which gives a file's path *inside the
+backup folder*. From the failing run, seeded from a newly created empty GPO:
+
+```xml
+<GroupPolicyExtension bkp:ID="{35378EAC-683F-11D2-A89A-00C04FBBCFA2}" bkp:DescName="Registry">
+  <FSObjectFile bkp:Path="%GPO_FSPATH%\Adm\*.*" bkp:SourceExpandedPath="..."/>
+</GroupPolicyExtension>
+```
+
+No `bkp:Location` anywhere under Registry, because the source GPO had no
+Administrative Template settings. Compare the comment file in the same document,
+which does carry one:
+
+```xml
+<FSObjectFile bkp:Path="%GPO_FSPATH%\GPO.cmt" ... bkp:Location="DomainSysvol\GPO\GPO.cmt"/>
+```
+
+Writing `registry.pol` into the folder therefore achieves nothing on its own.
+Import walks the manifest, not the tree.
+
+**Consequence for D20.** Seed-and-swap is correct only when the seed already
+declares the file being replaced — that is, when the GPO already has
+Administrative Template settings in that hive. Adding them to a hive that had
+none silently does nothing.
+
+The remedy is a bounded amendment rather than an abandonment of D20: when Edict
+adds a `registry.pol` the seed did not declare, it must also add the single
+`FSObjectFile` element that declares it, in a form copied verbatim from a backup
+Microsoft produced. We still do not author `Backup.xml`; we insert one element
+whose exact shape is taken from real output, and only for the one payload whose
+format we have proven.
+
+The alternative — calling `Set-GPRegistryValue` once before backing up, so
+Microsoft's own tooling creates the file and the declaration — was rejected: for
+an existing GPO that writes to the domain *before* the operator has confirmed the
+preview, which D1 forbids.
+
