@@ -204,7 +204,9 @@ if (-not $WhatIfPreference -and (Test-Path $OutputPath)) {
     Write-Host ''
     Write-Host 'Folder structure:' -ForegroundColor Cyan
 
-    Get-ChildItem $OutputPath -Recurse -File |
+    # -Force matters: Backup-GPO marks manifest.xml and bkupInfo.xml hidden, and
+    # without it they are invisible here and easy to conclude do not exist.
+    Get-ChildItem $OutputPath -Recurse -Force -File |
         ForEach-Object {
             $relative = $_.FullName
             if ($relative.StartsWith($OutputPath, [StringComparison]::OrdinalIgnoreCase)) {

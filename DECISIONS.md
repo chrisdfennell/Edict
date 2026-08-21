@@ -378,3 +378,31 @@ Everything else is Microsoft's own output, copied.
 The cost is that a write requires a GPO to exist first, so creation is two steps
 rather than one. That is a good trade for never hand-authoring a manifest.
 
+## D21 — A GPO backup folder contains hidden files, and the seed copy must carry them
+
+Confirmed by capturing a real `Backup-GPO` output rather than working from
+memory. The structure is:
+
+```
+<path>\manifest.xml                                        (hidden)
+<path>\{backup-id}\Backup.xml
+<path>\{backup-id}kupInfo.xml                            (hidden)
+<path>\{backup-id}\gpreport.xml
+<path>\{backup-id}\DomainSysvol\GPO\GPO.cmt
+<path>\{backup-id}\DomainSysvol\GPO\Machineegistry.pol
+```
+
+`manifest.xml` sits at the root of the backup path, not inside the backup folder,
+and both it and `bkupInfo.xml` carry the hidden attribute. `Get-ChildItem`
+without `-Force` does not list them, which is how a first look at the folder
+concluded they did not exist at all.
+
+The consequence for D20's seed-and-mutate approach is direct: the copy that seeds
+an emitted backup must include hidden files. A copy driven by an enumeration that
+skips them produces a folder missing its manifest — and an import that fails, or
+worse, appears to work.
+
+Any code that copies a backup folder therefore copies the directory tree wholesale
+rather than enumerating and copying file by file, and a test asserts that
+`manifest.xml` survives the round trip.
+
