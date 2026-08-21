@@ -79,3 +79,23 @@ internal sealed class SomDto
     [JsonPropertyName("blocksInheritance")] public bool BlocksInheritance { get; set; }
     [JsonPropertyName("type")] public string? Type { get; set; }
 }
+
+internal sealed class BackupResultDto
+{
+    [JsonPropertyName("backupId")] public string? BackupId { get; set; }
+    [JsonPropertyName("gpoId")] public string? GpoId { get; set; }
+    [JsonPropertyName("gpoDisplayName")] public string? GpoDisplayName { get; set; }
+    [JsonPropertyName("path")] public string? Path { get; set; }
+    [JsonPropertyName("takenAt")] public DateTimeOffset TakenAt { get; set; }
+}
+
+internal sealed class ImportResultDto
+{
+    [JsonPropertyName("id")] public string? Id { get; set; }
+    [JsonPropertyName("displayName")] public string? DisplayName { get; set; }
+}
+
+internal sealed class DeleteResultDto
+{
+    [JsonPropertyName("deleted")] public bool Deleted { get; set; }
+}

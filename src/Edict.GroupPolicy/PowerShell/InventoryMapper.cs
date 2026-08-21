@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Edict.GroupPolicy.Models;
 
 namespace Edict.GroupPolicy.PowerShell;
@@ -10,49 +9,8 @@ namespace Edict.GroupPolicy.PowerShell;
 /// </summary>
 public static class InventoryMapper
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-    };
-
-    public static GpoInventory FromJson(string json, DateTimeOffset retrievedAt)
-    {
-        ScriptEnvelope<InventoryData>? envelope;
-
-        try
-        {
-            envelope = JsonSerializer.Deserialize<ScriptEnvelope<InventoryData>>(json, SerializerOptions);
-        }
-        catch (JsonException ex)
-        {
-            throw new GroupPolicyException(
-                GroupPolicyErrorCategory.UnexpectedOutput,
-                "The inventory script returned output that was not valid JSON.",
-                Truncate(json),
-                ex);
-        }
-
-        if (envelope is null)
-        {
-            throw new GroupPolicyException(
-                GroupPolicyErrorCategory.UnexpectedOutput,
-                "The inventory script returned no output.");
-        }
-
-        if (!envelope.Ok)
-        {
-            throw ToException(envelope.Error);
-        }
-
-        if (envelope.Data is null)
-        {
-            throw new GroupPolicyException(
-                GroupPolicyErrorCategory.UnexpectedOutput,
-                "The inventory script reported success but returned no data.");
-        }
-
-        return Map(envelope.Data, retrievedAt);
-    }
+    public static GpoInventory FromJson(string json, DateTimeOffset retrievedAt) =>
+        Map(ScriptEnvelopeReader.Read<InventoryData>(json, "The inventory script"), retrievedAt);
 
     private static GpoInventory Map(InventoryData data, DateTimeOffset retrievedAt)
     {
@@ -115,25 +73,7 @@ public static class InventoryMapper
                        .ToList()
                 : [];
 
-            gpos.Add(new GpoInfo
-            {
-                Id = id,
-                DisplayName = dto.DisplayName ?? "(unnamed)",
-                Description = NullIfBlank(dto.Description),
-                Domain = dto.DomainName ?? domain,
-                Owner = NullIfBlank(dto.Owner),
-                CreationTime = dto.CreationTime,
-                ModificationTime = dto.ModificationTime,
-                Status = ParseStatus(dto.GpoStatus),
-                Computer = new GpoVersion(dto.ComputerDsVersion, dto.ComputerSysvolVersion),
-                User = new GpoVersion(dto.UserDsVersion, dto.UserSysvolVersion),
-                WmiFilter = dto.WmiFilterName is { Length: > 0 }
-                    ? new WmiFilterInfo(dto.WmiFilterName, NullIfBlank(dto.WmiFilterDescription))
-                    : null,
-                Links = links,
-                Permissions = dto.Permissions.Select(MapPermission).ToList(),
-                PermissionError = NullIfBlank(dto.PermissionError),
-            });
+            gpos.Add(MapSingle(dto, id, domain, links));
         }
 
         // A link pointing at a GPO we did not enumerate means either a cross-domain
@@ -157,6 +97,34 @@ public static class InventoryMapper
 
         return new GpoInventory(domain, gpos, retrievedAt, warnings);
     }
+
+    /// <summary>
+    /// Maps one GPO. Shared with the write path, where New-GPO returns a single
+    /// freshly created GPO that has no links and no readable permissions yet.
+    /// </summary>
+    internal static GpoInfo MapSingle(
+        GpoDto dto,
+        Guid id,
+        string? domain = null,
+        IReadOnlyList<GpoLink>? links = null) => new()
+        {
+            Id = id,
+            DisplayName = dto.DisplayName ?? "(unnamed)",
+            Description = NullIfBlank(dto.Description),
+            Domain = dto.DomainName ?? domain ?? string.Empty,
+            Owner = NullIfBlank(dto.Owner),
+            CreationTime = dto.CreationTime,
+            ModificationTime = dto.ModificationTime,
+            Status = ParseStatus(dto.GpoStatus),
+            Computer = new GpoVersion(dto.ComputerDsVersion, dto.ComputerSysvolVersion),
+            User = new GpoVersion(dto.UserDsVersion, dto.UserSysvolVersion),
+            WmiFilter = dto.WmiFilterName is { Length: > 0 }
+                ? new WmiFilterInfo(dto.WmiFilterName, NullIfBlank(dto.WmiFilterDescription))
+                : null,
+            Links = links ?? [],
+            Permissions = dto.Permissions.Select(MapPermission).ToList(),
+            PermissionError = NullIfBlank(dto.PermissionError),
+        };
 
     private static GpoTrustee MapPermission(PermissionDto dto) => new(
         Name: dto.Trustee ?? dto.Sid ?? "(unknown)",
@@ -191,25 +159,7 @@ public static class InventoryMapper
         _ => GpoPermission.Unknown,
     };
 
-    private static GroupPolicyException ToException(ScriptError? error)
-    {
-        var category = error?.Category switch
-        {
-            "ModuleMissing" => GroupPolicyErrorCategory.ModuleMissing,
-            "DomainUnavailable" => GroupPolicyErrorCategory.DomainUnavailable,
-            "AccessDenied" => GroupPolicyErrorCategory.AccessDenied,
-            _ => GroupPolicyErrorCategory.Unknown,
-        };
-
-        return new GroupPolicyException(
-            category,
-            error?.Message ?? "The inventory script reported an unspecified failure.",
-            error?.Detail);
-    }
 
     private static string? NullIfBlank(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value;
-
-    private static string Truncate(string value) =>
-        value.Length <= 2000 ? value : value[..2000] + "…";
 }

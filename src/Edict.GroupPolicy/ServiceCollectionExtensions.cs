@@ -13,9 +13,13 @@ public static class ServiceCollectionExtensions
         services.Configure<GroupPolicyOptions>(
             configuration.GetSection(GroupPolicyOptions.SectionName));
 
+        services.Configure<GpoWriteOptions>(
+            configuration.GetSection(GpoWriteOptions.SectionName));
+
         services.TryAddTimeProvider();
         services.AddSingleton<PowerShellRunner>();
         services.AddSingleton<IGroupPolicyGateway, PowerShellGroupPolicyGateway>();
+        services.AddSingleton<GpoWriteService>();
 
         return services;
     }
