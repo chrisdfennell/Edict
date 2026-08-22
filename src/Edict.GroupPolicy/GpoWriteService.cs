@@ -87,17 +87,20 @@ public sealed class PolicyVerificationException(string message, IReadOnlyList<Po
 public sealed class GpoWriteService
 {
     private readonly IGroupPolicyGateway _gateway;
+    private readonly IGpoHistory _history;
     private readonly GpoWriteOptions _options;
     private readonly ILogger<GpoWriteService> _logger;
     private readonly TimeProvider _time;
 
     public GpoWriteService(
         IGroupPolicyGateway gateway,
+        IGpoHistory history,
         IOptions<GpoWriteOptions> options,
         ILogger<GpoWriteService> logger,
         TimeProvider time)
     {
         _gateway = gateway;
+        _history = history;
         _options = options.Value;
         _logger = logger;
         _time = time;
@@ -175,6 +178,19 @@ public sealed class GpoWriteService
         var current = AllHives.ToDictionary(
             hive => hive,
             hive => seed.ReadRegistry(hive));
+
+        // The brief requires the pre-write backup to be committed. This records the
+        // state it captured, so the history has a baseline to diff the change
+        // against even the first time Edict touches a GPO.
+        await _history.RecordAsync(
+            new GpoHistoryEntry(
+                gpoId,
+                gpoDisplayName,
+                current,
+                $"Before: {gpoDisplayName}{Environment.NewLine}{Environment.NewLine}" +
+                $"Backed up to {seedPath}",
+                CurrentActor()),
+            cancellationToken).ConfigureAwait(false);
 
         var plan = changeSet.Plan(current);
 
@@ -316,6 +332,15 @@ public sealed class GpoWriteService
 
         await VerifyAsync(pending, cancellationToken).ConfigureAwait(false);
 
+        await _history.RecordAsync(
+            new GpoHistoryEntry(
+                pending.GpoId,
+                pending.GpoDisplayName,
+                pending.Desired,
+                BuildCommitMessage(pending),
+                CurrentActor()),
+            cancellationToken).ConfigureAwait(false);
+
         _logger.LogInformation(
             "Applied {ChangeCount} change(s) to '{DisplayName}' and verified the result.",
             pending.Changes.Count,
@@ -392,6 +417,58 @@ public sealed class GpoWriteService
                 displayName,
                 gpoId);
         }
+    }
+
+    /// <summary>
+    /// The account Edict runs as, which is the person making the change: Edict never
+    /// impersonates, so the process identity is the honest author (D12).
+    /// </summary>
+    private static string CurrentActor()
+    {
+        // This project targets net10.0 rather than net10.0-windows, so the identity
+        // lookup is guarded even though Edict only ever runs on Windows.
+        if (!OperatingSystem.IsWindows())
+        {
+            return Environment.UserName;
+        }
+
+        try
+        {
+            return System.Security.Principal.WindowsIdentity.GetCurrent().Name;
+        }
+        catch (Exception)
+        {
+            return Environment.UserName;
+        }
+    }
+
+    private static string BuildCommitMessage(PendingPolicyWrite pending)
+    {
+        var summary = new System.Text.StringBuilder();
+
+        summary
+            .Append(pending.GpoDisplayName)
+            .Append(": ")
+            .Append(pending.Changes.Count)
+            .AppendLine(" change(s)")
+            .AppendLine();
+
+        foreach (var change in pending.Changes.Take(50))
+        {
+            summary.Append("  ").AppendLine(change.Describe());
+        }
+
+        if (pending.Changes.Count > 50)
+        {
+            summary.Append("  … and ").Append(pending.Changes.Count - 50).AppendLine(" more");
+        }
+
+        summary
+            .AppendLine()
+            .Append("Backed up to ")
+            .AppendLine(pending.SeedPath);
+
+        return summary.ToString();
     }
 
     private static readonly PolicyHive[] AllHives = [PolicyHive.Machine, PolicyHive.User];

@@ -13,12 +13,14 @@ public sealed class GpoWriteServiceTests : IDisposable
         Path.GetTempPath(), $"edict-write-test-{Guid.NewGuid():N}");
 
     private readonly FakeGroupPolicyGateway _domain = new();
+    private readonly RecordingHistory _history = new();
     private readonly GpoWriteService _service;
 
     public GpoWriteServiceTests()
     {
         _service = new GpoWriteService(
             _domain,
+            _history,
             Options.Create(new GpoWriteOptions { WorkingDirectory = _workingDirectory }),
             NullLogger<GpoWriteService>.Instance,
             TimeProvider.System);
@@ -245,6 +247,57 @@ public sealed class GpoWriteServiceTests : IDisposable
         Assert.Equal(PolicyChangeKind.Changed, difference.Kind);
     }
 
+    // --- History --------------------------------------------------------------
+
+    [Fact]
+    public async Task The_state_before_a_change_is_recorded()
+    {
+        // The brief requires the pre-write backup to be committed, so the history
+        // must have a baseline even the first time a GPO is touched.
+        var id = _domain.AddGpo("Target", machine: [Setting("Existing")]);
+
+        var set = new PolicyChangeSet();
+        await _service.PrepareChangeSetAsync(id, "Target", set);
+
+        var recorded = Assert.Single(_history.Entries);
+
+        Assert.Equal(id, recorded.GpoId);
+        Assert.StartsWith("Before:", recorded.Summary, StringComparison.Ordinal);
+        Assert.Contains(
+            recorded.Contents[PolicyHive.Machine],
+            e => e.ValueName == "Existing");
+    }
+
+    [Fact]
+    public async Task The_state_after_a_change_is_recorded_with_what_changed()
+    {
+        var id = _domain.AddGpo("Target", machine: [Setting("A")]);
+
+        var pending = await _service.PrepareAsync(id, "Target", Machine(Setting("A"), Setting("B", 2)));
+        await _service.ApplyAsync(pending);
+
+        var recorded = _history.Entries.Last();
+
+        Assert.Contains("1 change(s)", recorded.Summary, StringComparison.Ordinal);
+        Assert.Contains("+ ", recorded.Summary, StringComparison.Ordinal);
+        Assert.Contains(pending.SeedPath, recorded.Summary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_failed_verification_records_no_after_state()
+    {
+        // Recording a state the GPO is not actually in would make the history lie.
+        var id = _domain.AddGpo("Target");
+
+        var pending = await _service.PrepareAsync(id, "Target", Machine(Setting("A"), Setting("B", 2)));
+
+        _domain.CorruptImport = entries => entries.Take(1).ToList();
+
+        await Assert.ThrowsAsync<PolicyVerificationException>(() => _service.ApplyAsync(pending));
+
+        Assert.DoesNotContain(_history.Entries, e => e.Summary.Contains("change(s)", StringComparison.Ordinal));
+    }
+
     // --- Creating -------------------------------------------------------------
 
     [Fact]
@@ -282,6 +335,7 @@ public sealed class GpoWriteServiceTests : IDisposable
 
         var service = new GpoWriteService(
             failing,
+            _history,
             Options.Create(new GpoWriteOptions { WorkingDirectory = _workingDirectory }),
             NullLogger<GpoWriteService>.Instance,
             TimeProvider.System);
@@ -290,6 +344,20 @@ public sealed class GpoWriteServiceTests : IDisposable
             () => service.PrepareNewAsync("Doomed", Machine(Setting("A"))));
 
         Assert.True(failing.Deleted, "The empty GPO was not cleaned up.");
+    }
+
+    /// <summary>
+    /// Captures what would have been committed, without needing a git repository.
+    /// </summary>
+    private sealed class RecordingHistory : IGpoHistory
+    {
+        public List<GpoHistoryEntry> Entries { get; } = [];
+
+        public Task<string?> RecordAsync(GpoHistoryEntry entry, CancellationToken cancellationToken = default)
+        {
+            Entries.Add(entry);
+            return Task.FromResult<string?>("0000000");
+        }
     }
 
     private sealed class FailingBackupGateway : IGroupPolicyGateway

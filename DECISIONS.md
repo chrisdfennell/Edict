@@ -505,3 +505,33 @@ Still outstanding before the write path may touch a GPO that matters:
   design does not depend on the answer, but it has not been demonstrated.
 - Link order (D8) is still unverified.
 
+## D24 — The history repository records a readable rendering, not the raw backups
+
+The brief requires the pre-write backup to be committed to a git repository. What
+gets committed is a *readable rendering* of the GPO's Administrative Template
+settings — one sorted line per registry value — rather than the backup folder
+itself.
+
+`registry.pol` is binary, and the folder enclosing it is named for a fresh backup
+GUID on every run, so committing the raw output would produce a repository that
+grows steadily and never diffs usefully. The whole point of the history is that
+`git diff` shows what changed.
+
+The raw backups stay on disk, timestamped, and every commit message names the one
+it came from. So the repository answers "what changed, when, and by whom", and the
+backup folder answers "put it back". Slice 6 browses the former.
+
+Details that matter:
+
+- **Folders are named by GPO GUID**, so a rename continues an object's history
+  rather than starting a new one under a new name.
+- **The author is the process identity**, which is truthful because Edict never
+  impersonates (D12).
+- **A snapshot identical to the last one records nothing**, or every preview would
+  add an empty commit.
+- **Recording never fails a write.** A GPO changed correctly but not recorded is a
+  worse-documented success; throwing would turn it into a failure after the fact.
+  Failures are logged and swallowed.
+- **The repository is created with no remote**, and its README says why. It holds
+  real domain policy (D10).
+
