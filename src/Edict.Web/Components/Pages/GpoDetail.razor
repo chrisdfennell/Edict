@@ -1,5 +1,7 @@
 @page "/gpos/{Id:guid}"
+@using Edict.Policy
 @inject GpoInventoryStore Store
+@inject GpoSettingsReader SettingsReader
 @inject NavigationManager Navigation
 
 <PageTitle>@(_gpo?.DisplayName ?? "GPO") — Edict</PageTitle>
@@ -88,6 +90,126 @@ else
                         }
                     </tbody>
                 </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+                    <MudText Typo="Typo.subtitle1">What this GPO does</MudText>
+                    <MudSpacer />
+                    <MudButton StartIcon="@Icons.Material.Filled.Visibility"
+                               Variant="Variant.Outlined"
+                               Size="Size.Small"
+                               Disabled="@_readingSettings"
+                               OnClick="ReadSettingsAsync">
+                        @(_settings is null ? "Show settings" : "Refresh")
+                    </MudButton>
+                </MudStack>
+
+                @if (_readingSettings)
+                {
+                    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+                    <MudText Typo="Typo.caption" Class="edict-detail-label">
+                        Reading the GPO. This backs it up and reads the result; nothing is changed.
+                    </MudText>
+                }
+                else if (_settingsError is not null)
+                {
+                    <GatewayErrorPanel Error="@_settingsError" />
+                }
+                else if (_settings is null)
+                {
+                    <MudText Typo="Typo.body2" Class="edict-detail-label">
+                        Administrative Template settings are read on demand, because reading them
+                        means backing the GPO up first.
+                    </MudText>
+                }
+                else if (_settings.IsEmpty)
+                {
+                    <MudText Typo="Typo.body2" Class="edict-detail-label">
+                        This GPO configures no Administrative Template settings.
+                    </MudText>
+                }
+                else
+                {
+                    @if (!_settings.CatalogAvailable)
+                    {
+                        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+                            The settings catalog is empty, so these values cannot be named.
+                            Refresh it from the Settings catalog page.
+                        </MudAlert>
+                    }
+
+                    @foreach (var section in Sections())
+                    {
+                        <MudText Typo="Typo.subtitle2" Class="mb-2">
+                            @section.Title (@section.Settings.Count)
+                        </MudText>
+
+                        <MudSimpleTable Dense="true" Elevation="0" Striped="true" Class="mb-4">
+                            <tbody>
+                                @foreach (var setting in section.Settings)
+                                {
+                                    <tr>
+                                        <td>
+                                            <MudLink Href="@($"/catalog/{Uri.EscapeDataString(setting.Policy.Id)}")"
+                                                     Typo="Typo.body2">
+                                                @setting.Policy.DisplayName
+                                            </MudLink>
+                                            <MudText Typo="Typo.caption" Class="edict-detail-label d-block">
+                                                @setting.Policy.CategoryPath
+                                            </MudText>
+
+                                            @foreach (var value in setting.ElementValues)
+                                            {
+                                                <MudText Typo="Typo.caption" Class="d-block">
+                                                    @value.Label: <strong>@value.Value</strong>
+                                                </MudText>
+                                            }
+                                        </td>
+                                        <td style="width: 9rem;">
+                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                                     Color="@(setting.State == PolicyState.Enabled ? Color.Success : Color.Warning)">
+                                                @(setting.State == PolicyState.Enabled ? "Enabled" : "Disabled")
+                                            </MudChip>
+                                        </td>
+                                        <td style="width: 11rem;">
+                                            @if (setting.Confidence != ResolutionConfidence.Exact)
+                                            {
+                                                <MudTooltip Text="@ConfidenceHint(setting.Confidence)">
+                                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                                             Color="Color.Warning">
+                                                        @setting.Confidence
+                                                    </MudChip>
+                                                </MudTooltip>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    }
+
+                    @if (_settings.Unrecognised.Count > 0)
+                    {
+                        <MudExpansionPanels Elevation="0">
+                            <MudExpansionPanel Dense="true"
+                                               Text="@($"{_settings.Unrecognised.Count} value(s) no policy definition claims")">
+                                <MudText Typo="Typo.caption" Class="edict-detail-label d-block mb-2">
+                                    Usually from an ADMX file this machine does not have, or written by hand.
+                                    They are part of what the GPO does, so they are shown rather than dropped.
+                                </MudText>
+                                @foreach (var entry in _settings.Unrecognised)
+                                {
+                                    <MudText Typo="Typo.caption" Class="d-block edict-detail-label">
+                                        @entry.Key — @entry.ValueName = @entry.DescribeValue()
+                                    </MudText>
+                                }
+                            </MudExpansionPanel>
+                        </MudExpansionPanels>
+                    }
+                }
             </MudPaper>
         </MudItem>
 
@@ -215,6 +337,10 @@ else
     private GpoInfo? _gpo;
     private bool _loading = true;
 
+    private GpoSettings? _settings;
+    private Exception? _settingsError;
+    private bool _readingSettings;
+
     protected override async Task OnParametersSetAsync()
     {
         _loading = true;
@@ -258,6 +384,61 @@ else
         GpoPermission.Edit => "Edit",
         GpoPermission.EditDeleteModifySecurity => "Edit, delete, modify security",
         _ => "Unknown",
+    };
+
+    private sealed record SettingsSection(string Title, IReadOnlyList<ResolvedSetting> Settings);
+
+    private IEnumerable<SettingsSection> Sections()
+    {
+        if (_settings is null)
+        {
+            yield break;
+        }
+
+        if (_settings.Machine.Count > 0)
+        {
+            yield return new SettingsSection("Computer configuration", _settings.Machine);
+        }
+
+        if (_settings.User.Count > 0)
+        {
+            yield return new SettingsSection("User configuration", _settings.User);
+        }
+    }
+
+    private async Task ReadSettingsAsync()
+    {
+        if (_gpo is null)
+        {
+            return;
+        }
+
+        _readingSettings = true;
+        _settingsError = null;
+
+        try
+        {
+            _settings = await SettingsReader.ReadAsync(_gpo.Id, _gpo.DisplayName);
+        }
+        catch (Exception ex)
+        {
+            _settingsError = ex;
+            _settings = null;
+        }
+        finally
+        {
+            _readingSettings = false;
+        }
+    }
+
+    private static string ConfidenceHint(ResolutionConfidence confidence) => confidence switch
+    {
+        ResolutionConfidence.Unexpected =>
+            "The value present is not one this policy's definition describes. Something other than "
+            + "this policy may have written it, or the definition has changed.",
+        ResolutionConfidence.Ambiguous =>
+            "More than one policy definition claims these values, so the attribution is a best guess.",
+        _ => string.Empty,
     };
 
     private static string YesNo(bool value) => value ? "Yes" : "No";

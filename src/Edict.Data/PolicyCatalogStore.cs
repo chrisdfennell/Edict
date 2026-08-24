@@ -261,6 +261,34 @@ public sealed class PolicyCatalogStore
             : JsonSerializer.Deserialize<PolicyDefinition>(record.DetailJson, Json);
     }
 
+    /// <summary>
+    /// Every policy definition. Needed to work out which settings a GPO's registry
+    /// values represent, which cannot be narrowed in advance: an element may write
+    /// under a key quite different from its policy's.
+    /// </summary>
+    public async Task<IReadOnlyList<PolicyDefinition>> GetAllAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var context = await _factory.CreateDbContextAsync(cancellationToken);
+
+        var details = await context.Policies
+            .AsNoTracking()
+            .Select(p => p.DetailJson)
+            .ToListAsync(cancellationToken);
+
+        var policies = new List<PolicyDefinition>(details.Count);
+
+        foreach (var json in details)
+        {
+            if (JsonSerializer.Deserialize<PolicyDefinition>(json, Json) is { } policy)
+            {
+                policies.Add(policy);
+            }
+        }
+
+        return policies;
+    }
+
     public async Task<IReadOnlyList<CategoryRecord>> GetCategoriesAsync(
         CancellationToken cancellationToken = default)
     {
