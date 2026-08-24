@@ -182,9 +182,10 @@ height.
 
 Identifying strings — the domain, the account name, GPO names and SIDs — are
 rewritten in the DOM before the shutter, not blurred afterwards, so the captures
-stay legible and no redaction boxes appear. The mapping used is at the top of
-the capture script; `CONTOSO.COM` and `avery.dean` stand in for the real domain
-and operator.
+stay legible and no redaction boxes appear. `CONTOSO.COM` and `avery.dean`
+stand in for the real domain and operator, and the GPO names were chosen to sort
+in the same order as the originals so the sorted Name column still reads as
+sorted.
 
 Everything else on screen is genuine: real ADMX definitions from a real store,
 a real GPO's real settings, a real preview diff produced by a real `Backup-GPO`.
