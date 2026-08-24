@@ -1,5 +1,8 @@
 @page "/gpos"
+@using Edict.GroupPolicy.Models
 @inject GpoInventoryStore Store
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
 @inject NavigationManager Navigation
 
 <PageTitle>Group Policy Objects — Edict</PageTitle>
@@ -21,6 +24,15 @@
                Disabled="@_busy"
                OnClick="RefreshAsync">
         Refresh
+    </MudButton>
+
+    <MudButton StartIcon="@Icons.Material.Filled.Add"
+               Variant="Variant.Filled"
+               Color="Color.Primary"
+               Size="Size.Small"
+               Disabled="@_busy"
+               OnClick="CreateAsync">
+        New GPO
     </MudButton>
 </MudStack>
 
@@ -191,6 +203,36 @@
         {
             _busy = false;
         }
+    }
+
+    private async Task CreateAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<NewGpoDialog>("New Group Policy Object");
+        var result = await dialog.Result;
+
+        if (result is not { Canceled: false, Data: GpoInfo created })
+        {
+            return;
+        }
+
+        Snackbar.Add(
+            $"Created '{created.DisplayName}'. It is linked to nothing, so it applies to nothing yet.",
+            MudBlazor.Severity.Success);
+
+        // The inventory is read from the domain, so the new GPO is only there after
+        // a refresh.
+        _busy = true;
+
+        try
+        {
+            await Store.RefreshAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        Navigation.NavigateTo($"/gpos/{created.Id}");
     }
 
     private void OnRowClick(TableRowClickEventArgs<GpoInfo> args)

@@ -1,0 +1,95 @@
+@using Edict.GroupPolicy
+@inject IGroupPolicyGateway Gateway
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">New Group Policy Object</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        <MudTextField T="string"
+                      @bind-Value="_name"
+                      Label="Name"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Immediate="true"
+                      Disabled="@_busy"
+                      HelperText="What this GPO is for, as it will appear in GPMC."
+                      Class="mb-3" />
+
+        <MudTextField T="string"
+                      @bind-Value="_comment"
+                      Label="Comment (optional)"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Lines="2"
+                      Disabled="@_busy"
+                      Class="mb-3" />
+
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+            It is created empty and <strong>linked to nothing</strong>, so it applies to no machine
+            or user until you link it. Linking is done in GPMC for now.
+        </MudAlert>
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                @_error
+            </MudAlert>
+        }
+
+        @if (_busy)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-3" />
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="Cancel" Disabled="@_busy">Cancel</MudButton>
+        <MudButton Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_name))"
+                   OnClick="CreateAsync">
+            Create
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    private string _name = string.Empty;
+    private string _comment = string.Empty;
+    private string? _error;
+    private bool _busy;
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var created = await Gateway.CreateGpoAsync(
+                _name.Trim(),
+                string.IsNullOrWhiteSpace(_comment) ? "Created by Edict." : _comment.Trim());
+
+            Dialog.Close(DialogResult.Ok(created));
+        }
+        catch (GroupPolicyException ex)
+        {
+            _error = ex.Remedy is { } remedy ? $"{ex.Message} {remedy}" : ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => Dialog.Cancel();
+}
