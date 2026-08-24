@@ -80,6 +80,7 @@ public sealed class WritePathVerifier
         try
         {
             await ReadsTheInventory(cancellationToken);
+            await ReadsTheContainers(cancellationToken);
             var pending = await CreatesAndPreviews(name, cancellationToken);
             await AppliesAndVerifies(pending, cancellationToken);
             await ReadsBackWhatWasWritten(pending.GpoId, cancellationToken);
@@ -129,6 +130,25 @@ public sealed class WritePathVerifier
     private static IReadOnlyDictionary<PolicyHive, IReadOnlyList<RegistryPolEntry>> Machine(
         params RegistryPolEntry[] entries) =>
         new Dictionary<PolicyHive, IReadOnlyList<RegistryPolEntry>> { [PolicyHive.Machine] = entries };
+
+    /// <summary>
+    /// The list the link picker offers. Read-only on purpose: D9 forbids linking
+    /// anything from here, because a link is the one thing that would make a
+    /// throwaway GPO apply to real machines. Linking itself is verified by hand.
+    /// </summary>
+    private async Task ReadsTheContainers(CancellationToken cancellationToken)
+    {
+        var scopes = await _gateway.GetScopesOfManagementAsync(cancellationToken);
+
+        var domain = scopes.Count(s => s.Type == GroupPolicy.Models.SomType.Domain);
+
+        Record(
+            "reads the containers a GPO can be linked to",
+            scopes.Count > 0 && domain > 0,
+            $"{scopes.Count} container(s): {domain} domain, "
+            + $"{scopes.Count(s => s.Type == GroupPolicy.Models.SomType.OrganizationalUnit)} OU(s), "
+            + $"{scopes.Count(s => s.Type == GroupPolicy.Models.SomType.Site)} site(s)");
+    }
 
     private async Task ReadsTheInventory(CancellationToken cancellationToken)
     {

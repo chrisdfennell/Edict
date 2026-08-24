@@ -563,3 +563,31 @@ just the same.
 The container list comes from a dedicated ADSI search rather than from the
 inventory, because the inventory only knows containers that already have links.
 The one an operator wants is usually the OU with nothing linked to it yet.
+
+## D26 — A script too large for the command line is staged to a file
+
+`Invoke-GpoWrite.ps1` grew past the command line when link operations were added
+to it: 27,276 characters once base64-encoded, against a `CreateProcess` limit of
+32,767 for the whole command line. The runner's guard caught it and refused,
+which is the behaviour that guard was written for — Windows would otherwise have
+truncated the script into something that still parses and does something else.
+
+Past the budget, `PowerShellRunner` now writes the prelude and script to a file in
+a per-run directory under `%TEMP%\Edict\scripts` and invokes it with `-File`,
+deleting the directory afterwards. Below the budget nothing changes.
+
+Two details are load-bearing:
+
+- **The file is written UTF-8 with a byte order mark.** Without one, Windows
+  PowerShell 5.1 reads the file as ANSI and silently mangles every non-ASCII
+  character in it. Verified both ways by `tools\Test-ScriptStaging.ps1`: with the
+  BOM an em-dash arrives as codepoint 8212, without it as 226. This is the third
+  time this particular trap has been hit.
+- **Each run gets its own randomly named directory.** Edict runs as a domain
+  administrator, so a predictable path in a shared temporary directory is
+  somewhere another user could pre-plant a link.
+
+The alternative was splitting `Invoke-GpoWrite.ps1` into one script per operation.
+That is still worth doing if it keeps growing, but it duplicates the envelope
+helpers and module-import prelude across every file, and it would not have helped
+the next script that grows past the limit on its own.

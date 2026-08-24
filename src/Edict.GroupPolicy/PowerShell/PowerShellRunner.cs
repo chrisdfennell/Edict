@@ -18,8 +18,9 @@ public sealed partial class PowerShellRunner
 {
     // CreateProcess caps the whole command line at 32767 characters. Base64 of
     // UTF-16 runs about 2.7x the script's character count, so we stop well short
-    // and fail loudly rather than let Windows truncate a script into something
-    // that parses but does something else.
+    // rather than let Windows truncate a script into something that parses but
+    // does something else. Past this the script is staged to a file (see
+    // StageScript) instead of being passed on the command line.
     private const int MaxEncodedCommandLength = 24_000;
 
     private static readonly Assembly ScriptAssembly = typeof(PowerShellRunner).Assembly;
@@ -44,14 +45,39 @@ public sealed partial class PowerShellRunner
         var command = BuildPrelude(parameters) + LoadScript(scriptName);
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
 
-        if (encoded.Length > MaxEncodedCommandLength)
+        // Scripts that outgrow the command line are staged to a file and run with
+        // -File. Same script, same prelude, different delivery.
+        var staged = encoded.Length > MaxEncodedCommandLength
+            ? StageScript(scriptName, command)
+            : null;
+
+        if (staged is not null)
         {
-            throw new GroupPolicyException(
-                GroupPolicyErrorCategory.Unknown,
-                $"Script '{scriptName}' is too large to pass via -EncodedCommand " +
-                $"({encoded.Length} characters). It needs to be staged to a temporary file instead.");
+            _logger.LogDebug(
+                "{Script} is {Length} characters encoded, past the {Limit} command-line budget; "
+                + "staged to {Path}",
+                scriptName,
+                encoded.Length,
+                MaxEncodedCommandLength,
+                staged);
         }
 
+        try
+        {
+            return await RunAsync(scriptName, encoded, staged, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            CleanUp(staged);
+        }
+    }
+
+    private async Task<string> RunAsync(
+        string scriptName,
+        string encoded,
+        string? stagedPath,
+        CancellationToken cancellationToken)
+    {
         var psi = new ProcessStartInfo
         {
             FileName = _options.PowerShellPath,
@@ -70,8 +96,17 @@ public sealed partial class PowerShellRunner
         psi.ArgumentList.Add("-NoLogo");
         psi.ArgumentList.Add("-ExecutionPolicy");
         psi.ArgumentList.Add("Bypass");
-        psi.ArgumentList.Add("-EncodedCommand");
-        psi.ArgumentList.Add(encoded);
+
+        if (stagedPath is null)
+        {
+            psi.ArgumentList.Add("-EncodedCommand");
+            psi.ArgumentList.Add(encoded);
+        }
+        else
+        {
+            psi.ArgumentList.Add("-File");
+            psi.ArgumentList.Add(stagedPath);
+        }
 
         using var process = new Process { StartInfo = psi };
 
@@ -139,6 +174,65 @@ public sealed partial class PowerShellRunner
         }
 
         return stdout;
+    }
+
+    /// <summary>
+    /// Writes the script and its prelude to a private file so it can be run with
+    /// <c>-File</c> instead of on the command line.
+    /// </summary>
+    /// <remarks>
+    /// The BOM is not optional. Windows PowerShell 5.1 reads a file with no byte
+    /// order mark as ANSI, which mangles every non-ASCII character in it — the
+    /// scripts' em-dashes among them (this already bit us once, in the shipped
+    /// deployment scripts).
+    ///
+    /// Each run gets its own directory with a random name, and the file is deleted
+    /// afterwards. Edict runs as a domain administrator, so the script must not be
+    /// written anywhere another user could have pre-planted a link in its place.
+    /// </remarks>
+    private string StageScript(string scriptName, string command)
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(), "Edict", "scripts", Guid.NewGuid().ToString("N"));
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+
+            var path = Path.Combine(directory, scriptName);
+            File.WriteAllText(path, command, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new GroupPolicyException(
+                GroupPolicyErrorCategory.Unknown,
+                $"'{scriptName}' is too large to pass on the command line and could not be "
+                + $"staged to '{directory}'.",
+                ex.Message,
+                ex);
+        }
+    }
+
+    private void CleanUp(string? stagedPath)
+    {
+        if (stagedPath is null)
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.Delete(Path.GetDirectoryName(stagedPath)!, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A leftover script in the temp directory is untidy, not dangerous, and
+            // failing the operation over it would turn a successful write into a
+            // reported failure.
+            _logger.LogWarning(ex, "Could not remove the staged script at {Path}", stagedPath);
+        }
     }
 
     private static void TryKill(Process process)
