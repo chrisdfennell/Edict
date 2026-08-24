@@ -116,7 +116,16 @@ if ($Destination) {
     Write-Host "Copying to $Destination" -ForegroundColor Cyan
 
     if (-not (Test-Path $Destination)) {
-        New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+        # Not New-Item -Force: with a UNC path it walks up creating missing parents
+        # and fails on the share root itself, reporting "the path is not of a legal
+        # form" against \\host\share. Directory.CreateDirectory creates only what is
+        # actually missing.
+        try {
+            [void][System.IO.Directory]::CreateDirectory($Destination)
+        }
+        catch {
+            throw "Could not create '$Destination': $($_.Exception.Message)"
+        }
     }
 
     # Mirror rather than merge, so a file removed from the build does not linger.
