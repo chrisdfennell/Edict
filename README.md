@@ -14,13 +14,8 @@ compared against what was intended, and a mismatch is a loud failure rather than
 a warning. There is no code path that applies a change without first preparing
 and showing one.
 
-The write path can only be exercised deliberately, through
-`Edict.Web.exe verify`, which acts solely on throwaway `EDICT-TEST-` GPOs that
-are never linked to anything. See *Verifying the write path* below.
-
-Every write, whenever the UI does gain one, is preceded by an automatic backup
-and requires a previewed diff to be confirmed. There is no method anywhere that
-applies a change without first preparing and showing one.
+Every change is recorded to a local git repository and browsable as a timeline
+with readable diffs.
 
 ## Requirements
 
