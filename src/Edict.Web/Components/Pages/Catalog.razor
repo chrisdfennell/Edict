@@ -6,6 +6,7 @@
 @inject PolicyCatalogStore Store
 @inject CatalogRefreshService Refresher
 @inject IOptions<GroupPolicyOptions> GpoOptions
+@inject PolicyEditSession Session
 @inject NavigationManager Navigation
 
 <PageTitle>Settings catalog — Edict</PageTitle>
@@ -37,6 +38,32 @@
 @if (_refreshing)
 {
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
+}
+
+@* Without this, staging a setting looks like nothing happened. *@
+@if (Session.Target is { } stagingFor)
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+        <MudStack Row="true" AlignItems="AlignItems.Center">
+            <MudText Typo="Typo.body2">
+                Staging for <strong>@stagingFor.DisplayName</strong> —
+                @if (Session.ChangeSet.Count == 0)
+                {
+                    <span>nothing staged yet. Find a setting below and choose <em>Stage</em>.</span>
+                }
+                else
+                {
+                    <span>@Session.ChangeSet.Count setting(s) staged. Nothing is written until you preview and apply.</span>
+                }
+            </MudText>
+            <MudSpacer />
+            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                       Disabled="@(Session.ChangeSet.Count == 0)"
+                       Href="/changes">
+                Preview and apply
+            </MudButton>
+        </MudStack>
+    </MudAlert>
 }
 
 @if (_error is not null)

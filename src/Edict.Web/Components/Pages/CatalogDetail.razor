@@ -18,6 +18,15 @@
 
     <MudSpacer />
 
+    @* Which GPO this lands on. Configuring a setting without knowing that is how a
+       change ends up on the wrong object. *@
+    @if (Session.Target is { } target)
+    {
+        <MudText Typo="Typo.body2" Class="edict-detail-label">
+            for <strong>@target.DisplayName</strong>
+        </MudText>
+    }
+
     @if (_policy is not null)
     {
         @if (Session.ChangeSet.Contains(_policy.Id))

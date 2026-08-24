@@ -3,6 +3,7 @@
 @inject GpoInventoryStore Store
 @inject GpoSettingsReader SettingsReader
 @inject IGroupPolicyGateway Gateway
+@inject PolicyEditSession Session
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject NavigationManager Navigation
@@ -107,6 +108,14 @@ else
                                Disabled="@_readingSettings"
                                OnClick="ReadSettingsAsync">
                         @(_settings is null ? "Show settings" : "Refresh")
+                    </MudButton>
+
+                    <MudButton StartIcon="@Icons.Material.Filled.EditNote"
+                               Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Size="Size.Small"
+                               OnClick="AddSettingsAsync">
+                        Add or change settings
                     </MudButton>
                 </MudStack>
 
@@ -398,6 +407,42 @@ else
         {
             _loading = false;
         }
+    }
+
+    /// <summary>
+    /// Sends the operator to the catalog with this GPO already chosen, which is the
+    /// step that was previously only discoverable by knowing the change set exists.
+    /// </summary>
+    private async Task AddSettingsAsync()
+    {
+        if (_gpo is not { } gpo)
+        {
+            return;
+        }
+
+        // Settings staged for one GPO silently becoming settings for another is
+        // exactly the kind of surprise this app exists to avoid.
+        if (Session.ChangeSet.Count > 0
+            && Session.Target is { } current
+            && current.GpoId != gpo.Id)
+        {
+            var confirmed = await ConfirmAsync(
+                "Point the staged settings at this GPO?",
+                $"{Session.ChangeSet.Count} setting(s) are staged for "
+                + $"{current.DisplayName}.",
+                $"They will be staged for {gpo.DisplayName} instead. Nothing has been written "
+                + "to either GPO, and you still get a preview before anything is.",
+                "Point them here",
+                Color.Primary);
+
+            if (!confirmed)
+            {
+                return;
+            }
+        }
+
+        Session.SetTarget(EditTarget.Existing(gpo.Id, gpo.DisplayName));
+        Navigation.NavigateTo("/catalog");
     }
 
     // --- Links ------------------------------------------------------------
