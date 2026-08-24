@@ -31,7 +31,16 @@ public enum PolicyElementKind
 public sealed record PolicyEnumOption(
     string DisplayName,
     RegistryValue Value,
-    IReadOnlyList<PolicyRegistryWrite> ValueList);
+    IReadOnlyList<PolicyRegistryWrite> ValueList)
+{
+    /// <summary>
+    /// Normalised so it is never null. It arrives null when deserialised from a
+    /// cached catalogue written before this field existed: positional record
+    /// parameters are set through the constructor, so a missing JSON property
+    /// becomes null rather than falling back to an initialiser.
+    /// </summary>
+    public IReadOnlyList<PolicyRegistryWrite> ValueList { get; init; } = ValueList ?? [];
+}
 
 /// <summary>
 /// A registry value an ADMX construct writes. <paramref name="IsDelete"/> means the

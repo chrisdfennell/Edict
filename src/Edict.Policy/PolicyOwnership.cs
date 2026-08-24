@@ -73,12 +73,12 @@ public static class PolicyOwnershipReader
             exact.Add((policy.RegistryKey, valueName));
         }
 
-        foreach (var write in policy.EnabledList.Concat(policy.DisabledList))
+        foreach (var write in (policy.EnabledList ?? []).Concat(policy.DisabledList ?? []))
         {
             exact.Add((write.RegistryKey ?? policy.RegistryKey, write.ValueName));
         }
 
-        foreach (var element in policy.Elements)
+        foreach (var element in policy.Elements ?? [])
         {
             var key = element.RegistryKey ?? policy.RegistryKey;
 
@@ -108,12 +108,15 @@ public static class PolicyOwnershipReader
                 exact.Add((key, element.Id));
             }
 
-            foreach (var write in element.TrueList.Concat(element.FalseList))
+            // Null-tolerant throughout: these can arrive null from a cached
+            // catalogue written by an older version, and a crash here would take
+            // down reading a GPO rather than degrading gracefully.
+            foreach (var write in (element.TrueList ?? []).Concat(element.FalseList ?? []))
             {
                 exact.Add((write.RegistryKey ?? key, write.ValueName));
             }
 
-            foreach (var write in element.Options.SelectMany(o => o.ValueList))
+            foreach (var write in (element.Options ?? []).SelectMany(o => o.ValueList ?? []))
             {
                 exact.Add((write.RegistryKey ?? key, write.ValueName));
             }
