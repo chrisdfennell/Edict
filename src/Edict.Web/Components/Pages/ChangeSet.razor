@@ -9,6 +9,7 @@
 @inject GpoInventoryStore Inventory
 @inject Edict.Data.PolicyCatalogStore Catalog
 @inject IDialogService Dialogs
+@inject ISnackbar Snackbar
 @inject NavigationManager Navigation
 
 <PageTitle>Change set — Edict</PageTitle>
@@ -154,7 +155,7 @@
                                 Edit
                             </MudButton>
                             <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
-                                       OnClick="@(() => Session.Unstage(policy.Id))">
+                                       OnClick="@(() => Unstage(policy))">
                                 Remove
                             </MudButton>
                         </td>
@@ -343,10 +344,24 @@
         if (result is { Canceled: false, Data: PolicySelection updated })
         {
             Session.Stage(policy, updated);
+            Snackbar.Add($"Updated '{policy.DisplayName}'.", MudBlazor.Severity.Info);
         }
     }
 
-    private void Discard() => Session.Clear();
+    private void Unstage(PolicyDefinition policy)
+    {
+        Session.Unstage(policy.Id);
+        Snackbar.Add($"Removed '{policy.DisplayName}' from the change set.", MudBlazor.Severity.Info);
+    }
+
+    private void Discard()
+    {
+        var count = Session.ChangeSet.Count;
+
+        Session.Clear();
+
+        Snackbar.Add($"Discarded {count} staged setting(s).", MudBlazor.Severity.Info);
+    }
 
     private async Task PreviewAsync()
     {
@@ -401,11 +416,19 @@
 
             Session.SetResult(result);
 
+            Snackbar.Add(
+                $"Applied {result.Applied.Count} change(s) to '{result.GpoDisplayName}' and confirmed the result.",
+                MudBlazor.Severity.Success);
+
             await Inventory.RefreshAsync();
         }
         catch (Exception ex)
         {
             Session.SetError(ex);
+
+            Snackbar.Add(
+                "The change was not applied. The GPO is unchanged unless the message below says otherwise.",
+                MudBlazor.Severity.Error);
         }
         finally
         {

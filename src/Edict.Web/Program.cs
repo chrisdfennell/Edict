@@ -47,6 +47,7 @@ builder.Services.AddSingleton<GpoInventoryStore>();
 builder.Services.AddPolicyCatalog(builder.Configuration);
 builder.Services.AddSingleton<PolicyEditSession>();
 builder.Services.AddSingleton<GpoSettingsReader>();
+builder.Services.AddHostedService<CatalogWarmup>();
 builder.Services.AddSingleton<WritePathVerifier>();
 
 builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme).AddNegotiate();

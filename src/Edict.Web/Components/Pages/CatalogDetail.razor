@@ -4,6 +4,7 @@
 @inject PolicyCatalogStore Store
 @inject Edict.Web.Services.PolicyEditSession Session
 @inject IDialogService Dialogs
+@inject ISnackbar Snackbar
 
 <PageTitle>@(_policy?.DisplayName ?? "Setting") — Edict</PageTitle>
 
@@ -284,7 +285,16 @@ else
 
         if (result is { Canceled: false, Data: Edict.Policy.PolicySelection selection })
         {
+            var wasStaged = Session.ChangeSet.Contains(_policy.Id);
+
             Session.Stage(_policy, selection);
+
+            Snackbar.Add(
+                wasStaged
+                    ? $"Updated '{_policy.DisplayName}' in the change set."
+                    : $"Added '{_policy.DisplayName}' to the change set ({Session.ChangeSet.Count} staged).",
+                MudBlazor.Severity.Success,
+                config => config.Action = "Review");
         }
     }
 }

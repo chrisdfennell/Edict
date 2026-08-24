@@ -43,6 +43,15 @@ public sealed class CatalogRefreshService
     private readonly ILogger<CatalogRefreshService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
+    /// <summary>True while definitions are being read, so the UI can say so.</summary>
+    public bool IsRefreshing { get; private set; }
+
+    /// <summary>Why the last refresh failed, if it did.</summary>
+    public Exception? LastError { get; private set; }
+
+    /// <summary>Raised when refreshing starts or finishes.</summary>
+    public event Action? Changed;
+
     public CatalogRefreshService(
         PolicyCatalogStore store,
         PolicyDefinitionsLoader loader,
@@ -70,6 +79,10 @@ public sealed class CatalogRefreshService
     {
         await _gate.WaitAsync(cancellationToken);
 
+        IsRefreshing = true;
+        LastError = null;
+        Changed?.Invoke();
+
         try
         {
             string storePath;
@@ -92,9 +105,16 @@ public sealed class CatalogRefreshService
 
             return catalog;
         }
+        catch (Exception ex)
+        {
+            LastError = ex;
+            throw;
+        }
         finally
         {
+            IsRefreshing = false;
             _gate.Release();
+            Changed?.Invoke();
         }
     }
 }

@@ -71,7 +71,23 @@ public sealed class PolicyCatalogStore
                 existingVersion,
                 EdictDbContext.SchemaVersion);
 
-            await context.Database.EnsureDeletedAsync(cancellationToken);
+            // Microsoft.Data.Sqlite pools connections, and a pooled handle keeps the
+            // file open even after the context that opened it is gone — so deleting
+            // fails with "the process cannot access the file". Release them first.
+            SqliteConnection.ClearAllPools();
+
+            try
+            {
+                await context.Database.EnsureDeletedAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException(
+                    $"The settings catalog at '{context.Database.GetConnectionString()}' is from an " +
+                    $"older version and must be rebuilt, but it could not be deleted: {ex.Message} " +
+                    "Stop Edict, delete the file, and start it again.",
+                    ex);
+            }
         }
 
         await context.Database.EnsureCreatedAsync(cancellationToken);

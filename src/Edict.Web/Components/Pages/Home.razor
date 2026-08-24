@@ -1,0 +1,309 @@
+@page "/"
+@using Edict.Data
+@using Edict.GroupPolicy
+@using Edict.Web.Services
+@implements IDisposable
+@inject GpoInventoryStore Inventory
+@inject PolicyCatalogStore Catalog
+@inject CatalogRefreshService Refresher
+@inject IGpoHistoryReader History
+@inject PolicyEditSession Session
+
+<PageTitle>Edict</PageTitle>
+
+<MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-1">Edict</MudText>
+<MudText Typo="Typo.body1" Class="edict-detail-label mb-6">
+    Group Policy for @(_inventoryDomain ?? "your domain") — find a setting, see what a GPO
+    actually does, and change it with a diff in front of you.
+</MudText>
+
+<MudGrid Spacing="4">
+
+    @* --- What you can do --------------------------------------------------- *@
+
+    <MudItem xs="12" md="4">
+        <MudPaper Class="pa-4" Elevation="1" Style="height: 100%;">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                <MudIcon Icon="@Icons.Material.Filled.Search" Color="Color.Primary" />
+                <MudText Typo="Typo.subtitle1">Find a setting</MudText>
+            </MudStack>
+
+            <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+                Search names, explain text and registry values across every Administrative
+                Template. The thing GPMC makes hardest.
+            </MudText>
+
+            @if (_catalog is { IsPopulated: true } catalog)
+            {
+                <MudText Typo="Typo.body2" Class="mb-3">
+                    <strong>@catalog.PolicyCount</strong> settings from the
+                    @(catalog.IsCentralStore ? "Central Store" : "local store").
+                </MudText>
+            }
+            else if (Refresher.IsRefreshing)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+                <MudText Typo="Typo.caption" Class="edict-detail-label d-block mb-3">
+                    Reading the policy definitions…
+                </MudText>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Color="Color.Warning" Class="mb-3">
+                    The catalog has not been read yet.
+                </MudText>
+            }
+
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                       Href="/catalog" FullWidth="true">
+                Search settings
+            </MudButton>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="4">
+        <MudPaper Class="pa-4" Elevation="1" Style="height: 100%;">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                <MudIcon Icon="@Icons.Material.Filled.Policy" Color="Color.Primary" />
+                <MudText Typo="Typo.subtitle1">Inspect a GPO</MudText>
+            </MudStack>
+
+            <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+                Where it is linked, who it applies to, and — the part GPMC buries —
+                exactly which settings it configures.
+            </MudText>
+
+            @if (_inventoryCount is { } count)
+            {
+                <MudText Typo="Typo.body2" Class="mb-3">
+                    <strong>@count</strong> GPOs.
+                    @if (_unlinked > 0)
+                    {
+                        <span>@_unlinked apply to nothing.</span>
+                    }
+                </MudText>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Color="Color.Warning" Class="mb-3">
+                    The domain has not been read yet.
+                </MudText>
+            }
+
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                       Href="/gpos" FullWidth="true">
+                Browse GPOs
+            </MudButton>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="4">
+        <MudPaper Class="pa-4" Elevation="1" Style="height: 100%;">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                <MudIcon Icon="@Icons.Material.Filled.EditNote" Color="Color.Primary" />
+                <MudText Typo="Typo.subtitle1">Change something</MudText>
+            </MudStack>
+
+            <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+                Stage settings, see a diff, then apply. Every change is backed up first
+                and read back afterwards to confirm it took.
+            </MudText>
+
+            @if (Session.ChangeSet.Count > 0)
+            {
+                <MudText Typo="Typo.body2" Class="mb-3">
+                    <strong>@Session.ChangeSet.Count</strong> setting(s) staged
+                    @(Session.Target is { } target ? $"for '{target.DisplayName}'" : "with no GPO chosen yet").
+                </MudText>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+                    Nothing staged.
+                </MudText>
+            }
+
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                       Href="/changes" FullWidth="true">
+                Open change set
+            </MudButton>
+        </MudPaper>
+    </MudItem>
+
+    @* --- Anything that wants attention ------------------------------------- *@
+
+    @if (_attention.Count > 0)
+    {
+        <MudItem xs="12">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudText Typo="Typo.subtitle1" Class="mb-3">Worth a look</MudText>
+
+                @foreach (var note in _attention)
+                {
+                    <MudAlert Severity="@note.Severity" Variant="Variant.Outlined" Dense="true" Class="mb-2">
+                        <MudStack Row="true" AlignItems="AlignItems.Center">
+                            <MudText Typo="Typo.body2">@note.Message</MudText>
+                            <MudSpacer />
+                            @if (note.Link is { } link)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Href="@link">
+                                    @note.LinkText
+                                </MudButton>
+                            }
+                        </MudStack>
+                    </MudAlert>
+                }
+            </MudPaper>
+        </MudItem>
+    }
+
+    @* --- Recent changes ----------------------------------------------------- *@
+
+    @if (_recent.Count > 0)
+    {
+        <MudItem xs="12">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+                    <MudText Typo="Typo.subtitle1">Recent changes</MudText>
+                    <MudSpacer />
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Href="/history">
+                        Full history
+                    </MudButton>
+                </MudStack>
+
+                <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                    <tbody>
+                        @foreach (var entry in _recent)
+                        {
+                            <tr>
+                                <td>
+                                    <MudText Typo="Typo.body2">@entry.Summary</MudText>
+                                    @if (entry.GpoNames.Count > 0)
+                                    {
+                                        <MudText Typo="Typo.caption" Class="edict-detail-label">
+                                            @string.Join(", ", entry.GpoNames)
+                                        </MudText>
+                                    }
+                                </td>
+                                <td style="width: 14rem;">
+                                    <MudText Typo="Typo.caption" Class="edict-detail-label">
+                                        @entry.When.ToLocalTime().ToString("g") — @entry.Author
+                                    </MudText>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+    }
+
+</MudGrid>
+
+@code {
+    private sealed record Attention(Severity Severity, string Message, string? Link, string LinkText);
+
+    private CatalogStatus? _catalog;
+    private string? _inventoryDomain;
+    private int? _inventoryCount;
+    private int _unlinked;
+    private IReadOnlyList<HistoryEntry> _recent = [];
+    private readonly List<Attention> _attention = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Refresher.Changed += OnChanged;
+        Session.Changed += OnChanged;
+
+        await LoadAsync();
+    }
+
+    public void Dispose()
+    {
+        Refresher.Changed -= OnChanged;
+        Session.Changed -= OnChanged;
+    }
+
+    private void OnChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadAsync()
+    {
+        _attention.Clear();
+
+        try
+        {
+            _catalog = await Catalog.GetStatusAsync();
+        }
+        catch (Exception ex)
+        {
+            _attention.Add(new Attention(Severity.Error, $"The settings catalog could not be read: {ex.Message}", "/catalog", "Open"));
+        }
+
+        try
+        {
+            await Inventory.EnsureLoadedAsync();
+
+            if (Inventory.Inventory is { } inventory)
+            {
+                _inventoryDomain = inventory.Domain;
+                _inventoryCount = inventory.Gpos.Count;
+                _unlinked = inventory.Gpos.Count(g => !g.IsLinked);
+
+                foreach (var mismatch in inventory.Gpos.Where(g => g.HasVersionMismatch).Take(3))
+                {
+                    _attention.Add(new Attention(
+                        Severity.Warning,
+                        $"'{mismatch.DisplayName}' has different version numbers in the directory and "
+                        + "SYSVOL, which usually means replication has not finished or a write was interrupted.",
+                        $"/gpos/{mismatch.Id}",
+                        "Open"));
+                }
+
+                foreach (var unreadable in inventory.Gpos.Where(g => g.PermissionError is not null).Take(3))
+                {
+                    _attention.Add(new Attention(
+                        Severity.Warning,
+                        $"Permissions on '{unreadable.DisplayName}' could not be read, so who it applies to is unknown.",
+                        $"/gpos/{unreadable.Id}",
+                        "Open"));
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _attention.Add(new Attention(Severity.Error, ex.Message, "/gpos", "Open"));
+        }
+
+        if (Inventory.Error is { } inventoryError)
+        {
+            _attention.Add(new Attention(
+                Severity.Error,
+                $"The domain could not be read: {inventoryError.Message}",
+                "/gpos",
+                "Details"));
+        }
+
+        if (_catalog is { IsPopulated: true, Problems.Count: > 0 } problems)
+        {
+            _attention.Add(new Attention(
+                Severity.Info,
+                $"{problems.Problems.Count} problem(s) were found reading the policy definitions. "
+                + "Most are defects in Microsoft's own files.",
+                "/catalog",
+                "Review"));
+        }
+
+        try
+        {
+            _recent = await History.GetTimelineAsync(take: 5);
+        }
+        catch
+        {
+            _recent = [];
+        }
+    }
+}
