@@ -38,14 +38,6 @@
 
         <MudSpacer />
 
-        <MudChip T="string"
-                 Size="Size.Small"
-                 Color="Color.Info"
-                 Variant="Variant.Outlined"
-                 Class="mr-3">
-            Read-only
-        </MudChip>
-
         <AuthorizeView>
             <Authorized>
                 <MudText Typo="Typo.body2">@context.User.Identity?.Name</MudText>
