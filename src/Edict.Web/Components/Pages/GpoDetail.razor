@@ -4,13 +4,23 @@
 
 <PageTitle>@(_gpo?.DisplayName ?? "GPO") — Edict</PageTitle>
 
-<MudButton StartIcon="@Icons.Material.Filled.ArrowBack"
-           Variant="Variant.Text"
-           Size="Size.Small"
-           Href="/gpos"
-           Class="mb-3">
-    All GPOs
-</MudButton>
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudButton StartIcon="@Icons.Material.Filled.ArrowBack"
+               Variant="Variant.Text"
+               Size="Size.Small"
+               Href="/gpos">
+        All GPOs
+    </MudButton>
+
+    <MudSpacer />
+
+    <MudButton StartIcon="@Icons.Material.Filled.History"
+               Variant="Variant.Outlined"
+               Size="Size.Small"
+               Href="@($"/history/{Id}")">
+        History
+    </MudButton>
+</MudStack>
 
 <GatewayErrorPanel Error="@Store.Error" />
 

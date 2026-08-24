@@ -23,6 +23,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<PowerShellRunner>();
         services.AddSingleton<IGroupPolicyGateway, PowerShellGroupPolicyGateway>();
         services.AddSingleton<IGpoHistory, GpoHistory>();
+        services.AddSingleton<IGpoHistoryReader, GpoHistoryReader>();
         services.AddSingleton<GpoWriteService>();
 
         return services;

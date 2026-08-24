@@ -4,7 +4,7 @@ A Group Policy authoring tool for a single domain administrator. Finds settings,
 shows what a GPO actually does, and applies repeatable configuration — the parts
 of GPMC that are hostile to use.
 
-**Slices 1 to 4.** A read-only GPO inventory, a searchable catalog of
+**Slices 1, 2, 3, 4 and 6.** A read-only GPO inventory, a searchable catalog of
 Administrative Template settings, and an editing UI that can create and modify
 GPOs — Administrative Templates only.
 
@@ -263,6 +263,33 @@ D9, which exists because this domain is both lab and production.
 
 If a check fails it says which, and the pre-write backup path is named so the GPO
 can be restored.
+
+## History
+
+Every change Edict makes is committed to a local git repository, and the
+**History** page browses it as a timeline: what changed, when, by whom, and a
+readable diff — the thing GPMC has never had.
+
+What gets committed is one sorted line per registry value, so `git diff` shows
+the change rather than a binary blob:
+
+```
+- Software\Policies\Microsoft\Windows NT\DNSClient\EnableMulticast = [Dword] 1
++ Software\Policies\Microsoft\Windows NT\DNSClient\EnableMulticast = [Dword] 0
+```
+
+A snapshot is taken from the pre-write backup as well as after the change, so
+there is a baseline to diff against even the first time a GPO is touched. Folders
+are named by GPO GUID, so renaming a GPO continues its history rather than
+starting a new one, and each entry shows the name the GPO had at that moment.
+
+The repository lives at `C:\ProgramData\Edict\history` and **has no remote**. It
+holds real domain policy. The restorable backup folders sit alongside it, and
+every commit message names the one it came from — the history answers "what
+changed", the backup answers "put it back". See `DECISIONS.md` D10 and D24.
+
+Recording never fails a write: a GPO changed correctly but not recorded is a
+worse-documented success, not a failure.
 
 ## Tests
 

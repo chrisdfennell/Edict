@@ -1,0 +1,195 @@
+@page "/history"
+@page "/history/{GpoId:guid}"
+@using Edict.GroupPolicy
+@inject IGpoHistoryReader Reader
+@inject GpoInventoryStore Inventory
+
+<PageTitle>History — Edict</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+    <MudText Typo="Typo.h5" HtmlTag="h1">History</MudText>
+    <MudSpacer />
+
+    @if (GpoId is not null)
+    {
+        <MudButton StartIcon="@Icons.Material.Filled.FilterAltOff"
+                   Variant="Variant.Text"
+                   Size="Size.Small"
+                   Href="/history">
+            Show every GPO
+        </MudButton>
+    }
+</MudStack>
+
+@if (!Reader.IsAvailable)
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+        <MudText Typo="Typo.subtitle2">No history yet</MudText>
+        <MudText Typo="Typo.body2">
+            Edict records what a GPO contained before and after every change it makes.
+            The record appears here once the first change is applied.
+        </MudText>
+    </MudAlert>
+}
+else if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_entries.Count == 0)
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+        @(GpoId is null
+            ? "Nothing has been recorded yet."
+            : "Edict has not changed this GPO.")
+    </MudAlert>
+}
+else
+{
+    <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+        @_entries.Count entr(ies), newest first.
+        @(GpoId is null ? "Every GPO Edict has touched." : "This GPO only.")
+    </MudText>
+
+    <MudTimeline TimelinePosition="TimelinePosition.Start" Class="mb-4">
+        @foreach (var entry in _entries)
+        {
+            <MudTimelineItem Color="@(entry.Sha == _selectedSha ? Color.Primary : Color.Default)"
+                             Size="Size.Small">
+                <MudPaper Class="pa-3 mb-2 edict-clickable-row" Elevation="1"
+                          @onclick="@(() => SelectAsync(entry.Sha))">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                        <MudText Typo="Typo.body2">@entry.Summary</MudText>
+                        <MudSpacer />
+                        <MudText Typo="Typo.caption" Class="edict-detail-label">@entry.ShortSha</MudText>
+                    </MudStack>
+
+                    <MudText Typo="Typo.caption" Class="edict-detail-label d-block mt-1">
+                        @entry.When.ToLocalTime().ToString("f") — @entry.Author
+                    </MudText>
+
+                    @if (entry.GpoNames.Count > 0 && GpoId is null)
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block">
+                            @string.Join(", ", entry.GpoNames)
+                        </MudText>
+                    }
+                </MudPaper>
+
+                @if (entry.Sha == _selectedSha)
+                {
+                    @if (_diff is null)
+                    {
+                        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+                    }
+                    else
+                    {
+                        <MudPaper Class="pa-3 mb-4" Elevation="0" Outlined="true">
+                            @if (_diff.Files.Count == 0)
+                            {
+                                <MudText Typo="Typo.caption" Class="edict-detail-label">
+                                    Nothing changed in this entry.
+                                </MudText>
+                            }
+
+                            @foreach (var file in _diff.Files)
+                            {
+                                <MudText Typo="Typo.caption" Class="edict-detail-label d-block mb-1">
+                                    @DescribeFile(file.Path)
+                                </MudText>
+
+                                <div style="font-family: Consolas, monospace; font-size: 0.8rem;
+                                            overflow-x: auto; margin-bottom: 1rem;">
+                                    @foreach (var line in file.Lines)
+                                    {
+                                        <div style="@LineStyle(line.Marker); white-space: pre;">@Prefix(line.Marker)@line.Text</div>
+                                    }
+                                </div>
+                            }
+
+                            @if (!string.IsNullOrWhiteSpace(BodyOf(_entries.First(e => e.Sha == _selectedSha).Message)))
+                            {
+                                <MudDivider Class="my-2" />
+                                <MudText Typo="Typo.caption" Class="edict-detail-label"
+                                         Style="white-space: pre-wrap;">@BodyOf(_entries.First(e => e.Sha == _selectedSha).Message)</MudText>
+                            }
+                        </MudPaper>
+                    }
+                }
+            </MudTimelineItem>
+        }
+    </MudTimeline>
+}
+
+@code {
+    [Parameter]
+    public Guid? GpoId { get; set; }
+
+    private IReadOnlyList<HistoryEntry> _entries = [];
+    private HistoryDiff? _diff;
+    private string? _selectedSha;
+    private bool _loading = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _selectedSha = null;
+        _diff = null;
+
+        try
+        {
+            _entries = await Reader.GetTimelineAsync(GpoId);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SelectAsync(string sha)
+    {
+        if (_selectedSha == sha)
+        {
+            _selectedSha = null;
+            _diff = null;
+            return;
+        }
+
+        _selectedSha = sha;
+        _diff = null;
+
+        _diff = await Reader.GetDiffAsync(sha);
+    }
+
+    private static string DescribeFile(string path)
+    {
+        var name = Path.GetFileName(path);
+
+        return name.ToLowerInvariant() switch
+        {
+            "machine.txt" => "Computer configuration",
+            "user.txt" => "User configuration",
+            "gpo.txt" => "GPO details",
+            _ => path,
+        };
+    }
+
+    private static string Prefix(DiffMarker marker) => marker switch
+    {
+        DiffMarker.Added => "+ ",
+        DiffMarker.Removed => "- ",
+        _ => "  ",
+    };
+
+    private static string LineStyle(DiffMarker marker) => marker switch
+    {
+        DiffMarker.Added => "color: #66bb6a;",
+        DiffMarker.Removed => "color: #ef5350;",
+        _ => "opacity: 0.7;",
+    };
+
+    private static string BodyOf(string message)
+    {
+        var index = message.IndexOf('\n');
+        return index < 0 ? string.Empty : message[(index + 1)..].Trim();
+    }
+}
