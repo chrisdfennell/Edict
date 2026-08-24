@@ -99,3 +99,15 @@ internal sealed class DeleteResultDto
 {
     [JsonPropertyName("deleted")] public bool Deleted { get; set; }
 }
+
+internal sealed class ScopesData
+{
+    [JsonPropertyName("domain")] public string? Domain { get; set; }
+    [JsonPropertyName("scopes")] public List<SomDto> Scopes { get; set; } = [];
+    [JsonPropertyName("problems")] public List<string> Problems { get; set; } = [];
+}
+
+internal sealed class LinkResultDto
+{
+    [JsonPropertyName("target")] public string? Target { get; set; }
+}

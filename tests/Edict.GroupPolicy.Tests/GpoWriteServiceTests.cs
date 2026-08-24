@@ -396,5 +396,20 @@ public sealed class GpoWriteServiceTests : IDisposable
             Deleted = true;
             return Task.CompletedTask;
         }
+
+        public Task<IReadOnlyList<ScopeOfManagement>> GetScopesOfManagementAsync(
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task LinkGpoAsync(
+            Guid gpoId, string targetDistinguishedName, bool linkEnabled = true, bool enforced = false,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task UpdateGpoLinkAsync(
+            Guid gpoId, string targetDistinguishedName, bool linkEnabled, bool enforced,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task UnlinkGpoAsync(
+            Guid gpoId, string targetDistinguishedName,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

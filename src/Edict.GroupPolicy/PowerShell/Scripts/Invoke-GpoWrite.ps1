@@ -11,6 +11,9 @@
 #   $BackupId    Import
 #   $TargetName  Import
 #   $DisplayName Create
+#   $Target      Link, UpdateLink, Unlink — the distinguished name of the container
+#   $LinkEnabled Link, UpdateLink — Yes or No
+#   $Enforced    Link, UpdateLink — Yes or No
 #
 # Emits one JSON envelope on stdout, as every script here does.
 
@@ -169,6 +172,51 @@ try {
                     displayName = [string](Get-FirstProperty $result @('DisplayName'))
                 }
             }
+        }
+
+        'Link' {
+            # New-GPLink makes a GPO start applying. It is the one Edict operation
+            # whose effect is immediate and domain-wide, so the caller confirms it
+            # explicitly; there is no diff to preview because a link is not part of
+            # the GPO's contents (DECISIONS.md D3).
+            $arguments = @{
+                Guid   = [Guid]$GpoId
+                Target = $Target
+                Domain = $Domain
+            }
+
+            if (-not [string]::IsNullOrWhiteSpace($LinkEnabled)) { $arguments['LinkEnabled'] = $LinkEnabled }
+            if (-not [string]::IsNullOrWhiteSpace($Enforced)) { $arguments['Enforced'] = $Enforced }
+
+            $link = New-GPLink @arguments
+
+            Out-Envelope @{
+                ok   = $true
+                data = @{ target = [string](Get-FirstProperty $link @('Target')) }
+            }
+        }
+
+        'UpdateLink' {
+            $arguments = @{
+                Guid   = [Guid]$GpoId
+                Target = $Target
+                Domain = $Domain
+            }
+
+            if (-not [string]::IsNullOrWhiteSpace($LinkEnabled)) { $arguments['LinkEnabled'] = $LinkEnabled }
+            if (-not [string]::IsNullOrWhiteSpace($Enforced)) { $arguments['Enforced'] = $Enforced }
+
+            $link = Set-GPLink @arguments
+
+            Out-Envelope @{
+                ok   = $true
+                data = @{ target = [string](Get-FirstProperty $link @('Target')) }
+            }
+        }
+
+        'Unlink' {
+            Remove-GPLink -Guid ([Guid]$GpoId) -Target $Target -Domain $Domain | Out-Null
+            Out-Envelope @{ ok = $true; data = @{ target = $Target } }
         }
 
         'Delete' {

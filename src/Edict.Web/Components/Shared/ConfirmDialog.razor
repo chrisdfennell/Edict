@@ -1,0 +1,40 @@
+@* A plain yes/no confirmation. Link changes take effect immediately and have no
+   diff to preview, so an explicit confirmation is what stands in for one. *@
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@Title</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        <MudText Typo="Typo.body2">@Message</MudText>
+
+        @if (Consequence is { } consequence)
+        {
+            <MudAlert Severity="@ConsequenceSeverity" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                @consequence
+            </MudAlert>
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())">Cancel</MudButton>
+        <MudButton Color="@ConfirmColor"
+                   Variant="Variant.Filled"
+                   OnClick="@(() => Dialog.Close(DialogResult.Ok(true)))">
+            @ConfirmText
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter] public string Title { get; set; } = "Are you sure?";
+    [Parameter] public string Message { get; set; } = string.Empty;
+    [Parameter] public string? Consequence { get; set; }
+    [Parameter] public Severity ConsequenceSeverity { get; set; } = Severity.Warning;
+    [Parameter] public string ConfirmText { get; set; } = "Confirm";
+    [Parameter] public Color ConfirmColor { get; set; } = Color.Primary;
+}

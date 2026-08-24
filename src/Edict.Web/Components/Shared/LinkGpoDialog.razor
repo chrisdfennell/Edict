@@ -1,0 +1,212 @@
+@using Edict.GroupPolicy
+@using Edict.GroupPolicy.Models
+@inject ScopeOfManagementStore Scopes
+@inject IGroupPolicyGateway Gateway
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Link @GpoName</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+            Choose where this GPO should apply. Everything below is a container it can be
+            linked to — the domain itself, an organisational unit, or a site.
+        </MudText>
+
+        <GatewayErrorPanel Error="@Scopes.Error" />
+
+        @if (_loading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+        }
+
+        <MudTextField @bind-Value="_search"
+                      @bind-Value:after="StateHasChanged"
+                      Placeholder="Filter by name or path"
+                      Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.Search"
+                      Immediate="true"
+                      Clearable="true"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Disabled="@_busy"
+                      Class="mb-3" />
+
+        <div style="max-height: 20rem; overflow-y: auto;">
+            <MudList T="ScopeOfManagement"
+                     @bind-SelectedValue="_target"
+                     SelectionMode="SelectionMode.SingleSelection"
+                     Dense="true">
+                @foreach (var scope in Candidates())
+                {
+                    <MudListItem T="ScopeOfManagement"
+                                 Value="@scope"
+                                 Disabled="@(_busy || scope.LinkedGpoIds.Contains(GpoId))"
+                                 Icon="@ScopeIcon(scope.Type)">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudText Typo="Typo.body2">@scope.Path</MudText>
+
+                            @if (scope.LinkedGpoIds.Contains(GpoId))
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Default">
+                                    already linked
+                                </MudChip>
+                            }
+
+                            @if (scope.BlocksInheritance)
+                            {
+                                <MudTooltip Text="This container blocks inheritance, so GPOs linked above it do not apply here unless they are enforced.">
+                                    <MudIcon Icon="@Icons.Material.Filled.Block" Size="Size.Small" Color="Color.Warning" />
+                                </MudTooltip>
+                            }
+                        </MudStack>
+                    </MudListItem>
+                }
+            </MudList>
+
+            @if (!_loading && !Candidates().Any())
+            {
+                <MudText Typo="Typo.body2" Class="edict-detail-label pa-2">
+                    No container matches that filter.
+                </MudText>
+            }
+        </div>
+
+        <MudDivider Class="my-3" />
+
+        <MudStack Row="true" Spacing="4">
+            <MudSwitch @bind-Value="_linkEnabled" Color="Color.Primary" Disabled="@_busy">
+                Link enabled
+            </MudSwitch>
+
+            <MudSwitch @bind-Value="_enforced" Color="Color.Warning" Disabled="@_busy">
+                Enforced
+            </MudSwitch>
+        </MudStack>
+
+        <MudText Typo="Typo.caption" Class="edict-detail-label d-block">
+            A disabled link is a link that does nothing, which is useful for staging.
+            Enforced means this GPO wins over conflicting ones below it, and applies even
+            where inheritance is blocked.
+        </MudText>
+
+        @if (_target is { } target)
+        {
+            <MudAlert Severity="@(_linkEnabled ? Severity.Warning : Severity.Info)"
+                      Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                @if (_linkEnabled)
+                {
+                    <text>
+                        This takes effect in the domain immediately. Everything in
+                        <strong>@target.Path</strong> will start applying this GPO at its next
+                        policy refresh.
+                    </text>
+                }
+                else
+                {
+                    <text>
+                        The link will be created but disabled, so nothing in
+                        <strong>@target.Path</strong> applies this GPO until you enable it.
+                    </text>
+                }
+            </MudAlert>
+        }
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                @_error
+            </MudAlert>
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())" Disabled="@_busy">Cancel</MudButton>
+        <MudButton Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || _target is null)"
+                   OnClick="LinkAsync">
+            Link it
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter] public Guid GpoId { get; set; }
+    [Parameter] public string GpoName { get; set; } = string.Empty;
+
+    private ScopeOfManagement? _target;
+    private string? _search;
+    private bool _linkEnabled = true;
+    private bool _enforced;
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // Always re-read. The link counts here drive the "already linked" markers,
+            // and a stale one would offer a link that cannot be made.
+            await Scopes.RefreshAsync();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private IEnumerable<ScopeOfManagement> Candidates()
+    {
+        var term = _search?.Trim();
+
+        return Scopes.Scopes
+            .Where(s => string.IsNullOrEmpty(term)
+                || s.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || s.Path.Contains(term, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(s => s.Type)
+            .ThenBy(s => s.Path, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async Task LinkAsync()
+    {
+        if (_target is not { } target)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            await Gateway.LinkGpoAsync(GpoId, target.DistinguishedName, _linkEnabled, _enforced);
+            Dialog.Close(DialogResult.Ok(target));
+        }
+        catch (GroupPolicyException ex)
+        {
+            _error = ex.Remedy is { } remedy ? $"{ex.Message} {remedy}" : ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string ScopeIcon(SomType type) => type switch
+    {
+        SomType.Domain => Icons.Material.Filled.Domain,
+        SomType.OrganizationalUnit => Icons.Material.Filled.FolderOpen,
+        SomType.Site => Icons.Material.Filled.Public,
+        _ => Icons.Material.Filled.HelpOutline,
+    };
+}

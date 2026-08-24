@@ -2,6 +2,9 @@
 @using Edict.Policy
 @inject GpoInventoryStore Store
 @inject GpoSettingsReader SettingsReader
+@inject IGroupPolicyGateway Gateway
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
 @inject NavigationManager Navigation
 
 <PageTitle>@(_gpo?.DisplayName ?? "GPO") — Edict</PageTitle>
@@ -215,15 +218,30 @@ else
 
         <MudItem xs="12">
             <MudPaper Class="pa-4" Elevation="1">
-                <MudText Typo="Typo.subtitle1" Class="mb-3">
-                    Links (@_gpo.Links.Count)
-                </MudText>
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+                    <MudText Typo="Typo.subtitle1">Links (@_gpo.Links.Count)</MudText>
+                    <MudSpacer />
+                    <MudButton StartIcon="@Icons.Material.Filled.AddLink"
+                               Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Size="Size.Small"
+                               Disabled="@_linkBusy"
+                               OnClick="LinkAsync">
+                        Link to a container
+                    </MudButton>
+                </MudStack>
+
+                @if (_linkBusy)
+                {
+                    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+                }
 
                 @if (_gpo.Links.Count == 0)
                 {
-                    <MudText Typo="Typo.body2" Class="edict-detail-label">
-                        This GPO is not linked anywhere, so it applies to nothing.
-                    </MudText>
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                        This GPO is not linked anywhere, so it applies to nothing. Link it to a
+                        container to make it take effect.
+                    </MudAlert>
                 }
                 else
                 {
@@ -236,6 +254,7 @@ else
                                 <th>Link enabled</th>
                                 <th>Enforced</th>
                                 <th>Inheritance</th>
+                                <th style="width: 1%;"></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -245,16 +264,40 @@ else
                                     <td>@link.SomPath</td>
                                     <td>@SomText(link.SomType)</td>
                                     <td>@link.Order</td>
-                                    <td>@YesNo(link.Enabled)</td>
-                                    <td>@YesNo(link.Enforced)</td>
+                                    <td>
+                                        <MudSwitch T="bool"
+                                                   Value="@link.Enabled"
+                                                   Color="Color.Primary"
+                                                   Size="Size.Small"
+                                                   Disabled="@_linkBusy"
+                                                   ValueChanged="@(enabled => SetLinkStateAsync(link, enabled, link.Enforced))" />
+                                    </td>
+                                    <td>
+                                        <MudSwitch T="bool"
+                                                   Value="@link.Enforced"
+                                                   Color="Color.Warning"
+                                                   Size="Size.Small"
+                                                   Disabled="@_linkBusy"
+                                                   ValueChanged="@(enforced => SetLinkStateAsync(link, link.Enabled, enforced))" />
+                                    </td>
                                     <td>@(link.SomBlocksInheritance ? "Blocked at this container" : "Normal")</td>
+                                    <td>
+                                        <MudTooltip Text="Unlink. This GPO stops applying here.">
+                                            <MudIconButton Icon="@Icons.Material.Filled.LinkOff"
+                                                           Size="Size.Small"
+                                                           Color="Color.Error"
+                                                           Disabled="@_linkBusy"
+                                                           OnClick="@(() => UnlinkAsync(link))" />
+                                        </MudTooltip>
+                                    </td>
                                 </tr>
                             }
                         </tbody>
                     </MudSimpleTable>
 
                     <MudText Typo="Typo.caption" Class="edict-detail-label mt-2 d-block">
-                        Order 1 has the highest precedence.
+                        Order 1 has the highest precedence. Edict does not change link order;
+                        use GPMC for that.
                     </MudText>
                 }
             </MudPaper>
@@ -341,6 +384,8 @@ else
     private Exception? _settingsError;
     private bool _readingSettings;
 
+    private bool _linkBusy;
+
     protected override async Task OnParametersSetAsync()
     {
         _loading = true;
@@ -352,6 +397,164 @@ else
         finally
         {
             _loading = false;
+        }
+    }
+
+    // --- Links ------------------------------------------------------------
+    //
+    // Links live on the container, not in the GPO, so they are not part of the
+    // backup-and-import write path and there is no diff to preview. An explicit
+    // confirmation stands in for one, and the inventory is re-read afterwards so
+    // what is shown is the domain's answer rather than ours.
+
+    private async Task LinkAsync()
+    {
+        if (_gpo is not { } gpo)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<LinkGpoDialog>
+        {
+            { x => x.GpoId, gpo.Id },
+            { x => x.GpoName, gpo.DisplayName },
+        };
+
+        var dialog = await Dialogs.ShowAsync<LinkGpoDialog>("Link", parameters);
+        var result = await dialog.Result;
+
+        if (result is not { Canceled: false, Data: ScopeOfManagement target })
+        {
+            return;
+        }
+
+        Snackbar.Add($"Linked to {target.Path}.", MudBlazor.Severity.Success);
+        await ReloadAsync();
+    }
+
+    private async Task SetLinkStateAsync(GpoLink link, bool enabled, bool enforced)
+    {
+        if (_gpo is not { } gpo || (enabled == link.Enabled && enforced == link.Enforced))
+        {
+            return;
+        }
+
+        var what = enabled != link.Enabled
+            ? (enabled ? "enable this link" : "disable this link")
+            : (enforced ? "enforce this link" : "stop enforcing this link");
+
+        var consequence = (enabled, enforced) switch
+        {
+            (false, _) =>
+                $"Nothing in {link.SomPath} will apply this GPO while the link is disabled.",
+            (true, true) =>
+                $"This GPO will win over conflicting GPOs below {link.SomPath}, and will apply "
+                + "even where inheritance is blocked.",
+            _ =>
+                $"Everything in {link.SomPath} will apply this GPO at its next policy refresh.",
+        };
+
+        var confirmed = await ConfirmAsync(
+            $"Really {what}?",
+            $"{link.SomPath} — {gpo.DisplayName}",
+            consequence,
+            "Change it",
+            Color.Primary);
+
+        if (!confirmed)
+        {
+            // Put the switch back where it was.
+            StateHasChanged();
+            return;
+        }
+
+        await RunLinkOperationAsync(
+            () => Gateway.UpdateGpoLinkAsync(gpo.Id, link.SomDistinguishedName, enabled, enforced),
+            $"Updated the link on {link.SomPath}.");
+    }
+
+    private async Task UnlinkAsync(GpoLink link)
+    {
+        if (_gpo is not { } gpo)
+        {
+            return;
+        }
+
+        var confirmed = await ConfirmAsync(
+            "Really unlink?",
+            $"{gpo.DisplayName} will be unlinked from {link.SomPath}.",
+            $"Nothing in {link.SomPath} will apply this GPO any more. The GPO itself and its "
+            + "settings are untouched, and you can link it again at any time.",
+            "Unlink",
+            Color.Error);
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        await RunLinkOperationAsync(
+            () => Gateway.UnlinkGpoAsync(gpo.Id, link.SomDistinguishedName),
+            $"Unlinked from {link.SomPath}.");
+    }
+
+    private async Task<bool> ConfirmAsync(
+        string title, string message, string consequence, string confirmText, Color confirmColor)
+    {
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.Title, title },
+            { x => x.Message, message },
+            { x => x.Consequence, consequence },
+            { x => x.ConfirmText, confirmText },
+            { x => x.ConfirmColor, confirmColor },
+        };
+
+        var dialog = await Dialogs.ShowAsync<ConfirmDialog>(title, parameters);
+        var result = await dialog.Result;
+
+        return result is { Canceled: false, Data: true };
+    }
+
+    private async Task RunLinkOperationAsync(Func<Task> operation, string success)
+    {
+        _linkBusy = true;
+
+        try
+        {
+            await operation();
+            Snackbar.Add(success, MudBlazor.Severity.Success);
+        }
+        catch (GroupPolicyException ex)
+        {
+            Snackbar.Add(
+                ex.Remedy is { } remedy ? $"{ex.Message} {remedy}" : ex.Message,
+                MudBlazor.Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, MudBlazor.Severity.Error);
+        }
+        finally
+        {
+            _linkBusy = false;
+        }
+
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _linkBusy = true;
+
+        try
+        {
+            await Store.RefreshAsync();
+            _gpo = Store.Find(Id);
+        }
+        finally
+        {
+            _linkBusy = false;
         }
     }
 

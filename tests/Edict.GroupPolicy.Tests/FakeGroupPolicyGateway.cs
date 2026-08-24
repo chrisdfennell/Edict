@@ -254,6 +254,105 @@ public sealed class FakeGroupPolicyGateway : IGroupPolicyGateway, IDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Containers a GPO can be linked to, keyed by distinguished name, each with the
+    /// GPOs currently linked to it. Links live on the container in the real directory
+    /// too, which is why they are held here rather than on <see cref="FakeGpo"/>.
+    /// </summary>
+    private readonly Dictionary<string, (ScopeOfManagement Scope, List<Guid> Links)> _scopes =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public void AddScope(
+        string distinguishedName,
+        string name,
+        SomType type = SomType.OrganizationalUnit,
+        bool blocksInheritance = false)
+    {
+        _scopes[distinguishedName] = (
+            new ScopeOfManagement(distinguishedName, name, name, type, blocksInheritance, []),
+            []);
+    }
+
+    /// <summary>The GPOs linked to a container, in link order.</summary>
+    public IReadOnlyList<Guid> LinksOn(string distinguishedName) =>
+        _scopes.TryGetValue(distinguishedName, out var scope) ? scope.Links : [];
+
+    public Task<IReadOnlyList<ScopeOfManagement>> GetScopesOfManagementAsync(
+        CancellationToken cancellationToken = default)
+    {
+        Calls.Add("GetScopes");
+
+        return Task.FromResult<IReadOnlyList<ScopeOfManagement>>(
+            [.. _scopes.Values.Select(s => s.Scope with { LinkedGpoIds = [.. s.Links] })]);
+    }
+
+    public Task LinkGpoAsync(
+        Guid gpoId,
+        string targetDistinguishedName,
+        bool linkEnabled = true,
+        bool enforced = false,
+        CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"Link({gpoId} -> {targetDistinguishedName})");
+
+        if (!_gpos.ContainsKey(gpoId))
+        {
+            throw new GroupPolicyException(
+                GroupPolicyErrorCategory.Unknown, $"There is no GPO with ID {gpoId}.");
+        }
+
+        if (!_scopes.TryGetValue(targetDistinguishedName, out var scope))
+        {
+            throw new GroupPolicyException(
+                GroupPolicyErrorCategory.Unknown, $"There is no container '{targetDistinguishedName}'.");
+        }
+
+        // New-GPLink fails rather than making a second link to the same place.
+        if (scope.Links.Contains(gpoId))
+        {
+            throw new GroupPolicyException(
+                GroupPolicyErrorCategory.Unknown, "That GPO is already linked to that container.");
+        }
+
+        scope.Links.Add(gpoId);
+        return Task.CompletedTask;
+    }
+
+    public Task UpdateGpoLinkAsync(
+        Guid gpoId,
+        string targetDistinguishedName,
+        bool linkEnabled,
+        bool enforced,
+        CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"UpdateLink({gpoId} -> {targetDistinguishedName}, "
+            + $"enabled={linkEnabled}, enforced={enforced})");
+
+        if (!_scopes.TryGetValue(targetDistinguishedName, out var scope) || !scope.Links.Contains(gpoId))
+        {
+            throw new GroupPolicyException(
+                GroupPolicyErrorCategory.Unknown, "That GPO is not linked to that container.");
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task UnlinkGpoAsync(
+        Guid gpoId,
+        string targetDistinguishedName,
+        CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"Unlink({gpoId} -> {targetDistinguishedName})");
+
+        if (!_scopes.TryGetValue(targetDistinguishedName, out var scope) || !scope.Links.Remove(gpoId))
+        {
+            throw new GroupPolicyException(
+                GroupPolicyErrorCategory.Unknown, "That GPO is not linked to that container.");
+        }
+
+        return Task.CompletedTask;
+    }
+
     private const string BkpNamespace = "http://www.microsoft.com/GroupPolicy/GPOOperations";
     private const string RegistryExtensionId = "{35378EAC-683F-11D2-A89A-00C04FBBCFA2}";
 

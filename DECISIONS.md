@@ -535,3 +535,31 @@ Details that matter:
 - **The repository is created with no remote**, and its README says why. It holds
   real domain policy (D10).
 
+
+## D25 — Link management is a direct write with a confirmation, not a preview
+
+Linking a GPO to a container is the only write in Edict that does not go through
+the backup-and-import path, because a link is not part of the GPO. It lives on the
+container's `gPLink` attribute, and `New-GPLink` / `Set-GPLink` / `Remove-GPLink`
+are the supported way to change it.
+
+That means there is no backup to take and no diff to render, so the preview step
+required by the brief has nothing to show. What stands in for it is an explicit
+confirmation that names the consequence in the operator's terms — "everything in
+`contoso.com/Workstations` will start applying this GPO at its next policy
+refresh" — before anything is sent to the domain. The inventory is re-read
+afterwards, so what the screen shows is the domain's answer rather than ours.
+
+**Link order is deliberately not exposed.** Whether the first or the last entry in
+`gPLink` is link order 1 is still unverified (D8). Reading it wrong only mislabels
+a column; *writing* it wrong would silently change which GPO wins a conflict. A
+new link is appended and reordering is left to GPMC until D8 is settled.
+
+`New-GPLink` fails rather than creating a second link to the same container, so
+the link picker marks containers the GPO is already linked to and refuses to
+select them, and it counts a *disabled* link as a link — it occupies the container
+just the same.
+
+The container list comes from a dedicated ADSI search rather than from the
+inventory, because the inventory only knows containers that already have links.
+The one an operator wants is usually the OU with nothing linked to it yet.

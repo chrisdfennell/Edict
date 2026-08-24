@@ -44,6 +44,7 @@ builder.Services.AddCascadingAuthenticationState();
 
 builder.Services.AddGroupPolicyGateway(builder.Configuration);
 builder.Services.AddSingleton<GpoInventoryStore>();
+builder.Services.AddSingleton<ScopeOfManagementStore>();
 builder.Services.AddPolicyCatalog(builder.Configuration);
 builder.Services.AddSingleton<PolicyEditSession>();
 builder.Services.AddSingleton<GpoSettingsReader>();

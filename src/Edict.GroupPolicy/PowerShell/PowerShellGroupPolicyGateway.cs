@@ -163,6 +163,98 @@ public sealed class PowerShellGroupPolicyGateway : IGroupPolicyGateway
             cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<ScopeOfManagement>> GetScopesOfManagementAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var json = await _runner.RunAsync(
+            "Get-ScopesOfManagement.ps1",
+            new Dictionary<string, string?> { ["Domain"] = _options.Domain },
+            cancellationToken).ConfigureAwait(false);
+
+        foreach (var problem in ScopeMapper.ProblemsFromJson(json))
+        {
+            _logger.LogWarning("Reading containers: {Problem}", problem);
+        }
+
+        return ScopeMapper.FromJson(json);
+    }
+
+    public async Task LinkGpoAsync(
+        Guid gpoId,
+        string targetDistinguishedName,
+        bool linkEnabled = true,
+        bool enforced = false,
+        CancellationToken cancellationToken = default)
+    {
+        // The moment a GPO starts applying to real machines.
+        _logger.LogWarning(
+            "Linking GPO {GpoId} to {Target} (enabled: {Enabled}, enforced: {Enforced})",
+            gpoId,
+            targetDistinguishedName,
+            linkEnabled,
+            enforced);
+
+        await RunWriteAsync<LinkResultDto>(
+            "Link",
+            new Dictionary<string, string?>
+            {
+                ["GpoId"] = gpoId.ToString(),
+                ["Target"] = targetDistinguishedName,
+                ["LinkEnabled"] = linkEnabled ? "Yes" : "No",
+                ["Enforced"] = enforced ? "Yes" : "No",
+            },
+            "New-GPLink",
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task UpdateGpoLinkAsync(
+        Guid gpoId,
+        string targetDistinguishedName,
+        bool linkEnabled,
+        bool enforced,
+        CancellationToken cancellationToken = default)
+    {
+        _logger.LogWarning(
+            "Changing the link from GPO {GpoId} to {Target} (enabled: {Enabled}, enforced: {Enforced})",
+            gpoId,
+            targetDistinguishedName,
+            linkEnabled,
+            enforced);
+
+        await RunWriteAsync<LinkResultDto>(
+            "UpdateLink",
+            new Dictionary<string, string?>
+            {
+                ["GpoId"] = gpoId.ToString(),
+                ["Target"] = targetDistinguishedName,
+                ["LinkEnabled"] = linkEnabled ? "Yes" : "No",
+                ["Enforced"] = enforced ? "Yes" : "No",
+            },
+            "Set-GPLink",
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task UnlinkGpoAsync(
+        Guid gpoId,
+        string targetDistinguishedName,
+        CancellationToken cancellationToken = default)
+    {
+        _logger.LogWarning(
+            "Unlinking GPO {GpoId} from {Target}; it will stop applying there",
+            gpoId,
+            targetDistinguishedName);
+
+        await RunWriteAsync<LinkResultDto>(
+            "Unlink",
+            new Dictionary<string, string?>
+            {
+                ["GpoId"] = gpoId.ToString(),
+                ["Target"] = targetDistinguishedName,
+            },
+            "Remove-GPLink",
+            cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task<T> RunWriteAsync<T>(
         string operation,
         Dictionary<string, string?> parameters,

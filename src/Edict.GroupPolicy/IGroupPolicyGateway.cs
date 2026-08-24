@@ -52,7 +52,55 @@ public interface IGroupPolicyGateway
     /// not offered as an operator-facing action in this slice.
     /// </summary>
     Task DeleteGpoAsync(Guid gpoId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Every container a GPO can be linked to, including those with no links yet.
+    /// </summary>
+    Task<IReadOnlyList<ScopeOfManagement>> GetScopesOfManagementAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Links a GPO to a container, which is what makes it start applying.
+    /// </summary>
+    /// <remarks>
+    /// Links live on the container's gPLink attribute, not in the GPO, so this is
+    /// not part of the backup-and-import path and has no diff to preview
+    /// (DECISIONS.md D3). The caller confirms explicitly instead.
+    ///
+    /// Link order is deliberately not exposed: whether the first or last entry in
+    /// gPLink wins is still unverified (D8), and offering to set something we might
+    /// have backwards would be worse than not offering it. A new link is appended.
+    /// </remarks>
+    Task LinkGpoAsync(
+        Guid gpoId,
+        string targetDistinguishedName,
+        bool linkEnabled = true,
+        bool enforced = false,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Changes an existing link's enabled or enforced state.</summary>
+    Task UpdateGpoLinkAsync(
+        Guid gpoId,
+        string targetDistinguishedName,
+        bool linkEnabled,
+        bool enforced,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Removes a link, so the GPO stops applying at that container.</summary>
+    Task UnlinkGpoAsync(
+        Guid gpoId,
+        string targetDistinguishedName,
+        CancellationToken cancellationToken = default);
 }
+
+/// <summary>A container a GPO can be linked to.</summary>
+public sealed record ScopeOfManagement(
+    string DistinguishedName,
+    string Name,
+    string Path,
+    Models.SomType Type,
+    bool BlocksInheritance,
+    IReadOnlyList<Guid> LinkedGpoIds);
 
 /// <summary>What <c>Backup-GPO</c> produced.</summary>
 public sealed record GpoBackupRecord(
