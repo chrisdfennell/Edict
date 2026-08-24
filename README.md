@@ -1,21 +1,171 @@
 # Edict
 
-A Group Policy authoring tool for a single domain administrator. Finds settings,
-shows what a GPO actually does, and applies repeatable configuration — the parts
-of GPMC that are hostile to use.
+**Group Policy, with a diff in front of you.**
 
-**Slices 1, 2, 3, 4 and 6.** A read-only GPO inventory, a searchable catalog of
-Administrative Template settings, and an editing UI that can create and modify
-GPOs — Administrative Templates only.
+A Group Policy authoring tool for a single domain administrator. It does the
+three things GPMC makes hardest — finding a setting, seeing what a GPO actually
+does, and changing it without holding your breath — and it does them without ever
+hand-editing SYSVOL.
 
-**Writes are reachable from the UI.** Every one is preceded by an automatic
-backup and requires a previewed diff to be confirmed; the result is read back and
-compared against what was intended, and a mismatch is a loud failure rather than
-a warning. There is no code path that applies a change without first preparing
-and showing one.
+![Edict home](docs/screenshots/home.png)
 
-Every change is recorded to a local git repository and browsable as a timeline
-with readable diffs.
+Every write is preceded by an automatic backup, shown as a diff you have to
+confirm, and read back afterwards to prove it took. There is no code path that
+applies a change without first preparing and showing one; `GpoWriteService`
+enforces that by having no method that prepares and applies in one call.
+
+Target user is a **single domain admin managing a modest Active Directory
+environment**. Not a multi-tenant product. Correctness, auditability, and not
+silently corrupting a GPO matter more than features.
+
+> Screenshots throughout are of the running product against a live domain, with
+> the domain and account names rewritten. The full captioned set is in
+> [docs/screenshots.md](docs/screenshots.md).
+
+---
+
+## Find a setting
+
+Type `llmnr` and get "Turn off multicast name resolution" — a policy whose name
+contains the acronym nowhere.
+
+![Searching the settings catalog](docs/screenshots/catalog-search.png)
+
+Edict reads Administrative Template definitions from the domain Central Store at
+`\\<domain>\SYSVOL\<domain>\Policies\PolicyDefinitions`, falling back to this
+machine's local store, and caches them in SQLite with an FTS5 index. Which store
+was used is shown on the page, because the two can disagree and editing against
+the wrong one is confusing. Refresh is explicit — a button, not a background job.
+
+Search covers display names, explain text, category paths, registry keys and
+value names, ranked so a name match beats a passing mention. Three things it does
+that GPMC cannot:
+
+- **Search explain text.** `llmnr` finds the multicast name resolution setting.
+- **Search by registry value.** `NoDriveTypeAutoRun` finds the AutoPlay setting
+  that writes it — useful when working backwards from a value seen on a machine.
+- **Search by part of an internal name.** `encrypt` finds `NoEncryptOnMove`.
+
+![Searching by registry value](docs/screenshots/catalog-search-registry.png)
+
+Open a setting and it tells you exactly what it writes — the hive, the key, the
+value name, and the value produced by Enabled versus Disabled — along with the
+ADMX file it came from.
+
+![What a setting writes](docs/screenshots/setting-detail.png)
+
+Problems reading the definitions — a malformed file, an unresolvable reference —
+are listed on the page rather than silently dropped. Some of them are defects in
+Microsoft's own files; see `DECISIONS.md` D16.
+
+---
+
+## See what a GPO actually does
+
+A searchable list of every GPO in the domain: name, which halves are enabled, how
+many links, what it applies to, its WMI filter, and when it changed.
+
+![The GPO list](docs/screenshots/gpo-list.png)
+
+Two things GPMC does not surface, both of which matter before you write anything:
+
+- **Directory/SYSVOL version mismatch.** The two halves of a GPO disagreeing is a
+  sign of interrupted replication or an interrupted write. Edict shows both
+  version numbers side by side.
+- **GPOs that apply to nothing.** Either unlinked, or with no principal holding
+  Apply. The home page counts them.
+
+The detail view puts identity, scope, links, security filtering and the full
+permission list on one page instead of across four tabs.
+
+![A GPO in detail](docs/screenshots/gpo-detail.png)
+
+And then the part GPMC buries: every Administrative Template setting the GPO
+configures, resolved through the catalog into readable names, categories, states
+and per-setting options.
+
+![The settings a GPO configures](docs/screenshots/gpo-settings.png)
+
+These are read on demand rather than eagerly, because reading them means backing
+the GPO up first. Edict says so on the button instead of doing it silently.
+
+Problems encountered while reading — a container that could not be searched, an
+unparsable `gPLink`, a link pointing at a GPO that no longer exists — are shown
+as warnings rather than silently dropped.
+
+---
+
+## Change it, with the diff on screen
+
+Staging a setting shows the registry values that choice produces while the dialog
+is still open.
+
+![Staging a setting](docs/screenshots/stage-setting.png)
+
+"Not configured" is spelled out as *removes this setting's values, leaves the
+policy alone*, because that distinction is where hand-rolled GPO tooling usually
+goes wrong.
+
+Then the screen the whole tool is built around — which GPO, which settings, and
+what it will do, as a diff with a **Was** and a **Becomes** column:
+
+![Preview and apply](docs/screenshots/preview-diff.png)
+
+By the time that diff is on screen the backup has already been taken, and its
+path is printed underneath. The apply button is the only route to the domain, and
+it cannot be reached without this screen first.
+
+### How the write actually happens
+
+This is where homegrown GPO tools break, so it is worth being explicit.
+
+**Edict never hand-edits SYSVOL.** Writing policy files into the GPT and hoping
+the client picks them up is the failure mode designed out from the start.
+
+**The write path is: emit a GPO backup folder, then `Import-GPO`.** Import handles
+CSE registration, GPC/GPT version synchronisation and migration tables.
+`Set-GPRegistryValue` only covers Administrative Templates; security settings live
+in `GptTmpl.inf` and preferences are XML under `Preferences\`, and both need the
+right Client Side Extension GUIDs appended to `gPCMachineExtensionNames` and
+`gPCUserExtensionNames`. Get those wrong and the policy applies to nothing — no
+error, no event. `Import-GPO` does it correctly, so Edict does not reimplement it.
+
+**The GroupPolicy module is Windows PowerShell 5.1 only.** It cannot load
+in-process under .NET 10, so Edict shells out to `powershell.exe`. Every
+PowerShell string in the product lives in
+`src/Edict.GroupPolicy/PowerShell/Scripts` behind the single `IGroupPolicyGateway`
+abstraction. See `DECISIONS.md` D6.
+
+**The result is read back.** After the import, Edict re-reads the GPO
+independently and compares it against what was intended. A mismatch is a loud
+failure, not a warning.
+
+---
+
+## Status
+
+| Slice | What it is | State |
+| --- | --- | --- |
+| 1 | Read-only inventory — GPO list and detail | Done |
+| 2 | ADMX catalog — parse, cache, search | Done |
+| 3 | Backup emitter and `Import-GPO` | Done, verified against a live domain |
+| 4 | Editing UI — stage, preview, apply, link | Done |
+| 5 | Recipes — parameterised templates as JSON | Not started |
+| 6 | History — the git-backed backup repo as a timeline | Done |
+
+Administrative Templates only. Security settings and Preferences are not yet
+written.
+
+**Non-goals:** multi-forest and cross-domain migration; RSoP modelling (GPMC does
+this fine); managing anything outside Group Policy; any agent on client machines.
+
+## Stack
+
+.NET 10, Blazor Server, MudBlazor, SQLite + EF Core, LibGit2Sharp, Windows
+Authentication. `DECISIONS.md` records what has been settled and why — read D1–D3
+before touching the write path.
+
+---
 
 ## Requirements
 
@@ -189,49 +339,6 @@ If the installer created a self-signed certificate, it exports the public half t
 Certification Authorities via Group Policy, or browsers warn on every visit. If
 you have AD CS, issue a certificate for the hostname into `LocalMachine\My`
 before installing and the script will find and use it.
-
-## What Slice 1 shows
-
-A searchable list of every GPO in the domain — name, GUID, created and modified
-times, which halves are enabled, where it is linked, what it applies to, and its
-WMI filter — plus a detail view of each.
-
-Two things GPMC does not surface, both of which matter before a write path
-exists:
-
-- **Directory/SYSVOL version mismatch.** The two halves of a GPO disagreeing is
-  a sign of interrupted replication or an interrupted write.
-- **GPOs that apply to nothing.** Either unlinked, or with no principal holding
-  Apply.
-
-Problems encountered while reading — a container that could not be searched, an
-unparsable `gPLink`, a link pointing at a GPO that no longer exists — are shown
-as warnings rather than silently dropped.
-
-## The settings catalog
-
-Slice 2. Reads Administrative Template definitions from the domain Central Store
-at `\\<domain>\SYSVOL\<domain>\Policies\PolicyDefinitions`, falling back to this
-machine's local store, and caches them in SQLite. Which store was used is shown
-on the page, because the two can disagree and editing against the wrong one is
-confusing.
-
-Refresh is explicit — a button, not a background job.
-
-Search covers display names, explain text, category paths and registry keys and
-values, ranked so a name match beats a passing mention. Three things it does that
-GPMC cannot:
-
-- **Search explain text.** Typing `llmnr` finds the multicast name resolution
-  setting even though the acronym appears nowhere in its name.
-- **Search by registry value.** Typing `NoDriveTypeAutoRun` finds the AutoPlay
-  setting that writes it — useful when working backwards from a value seen on a
-  machine.
-- **Search by part of an internal name.** `encrypt` finds `NoEncryptOnMove`.
-
-Problems reading the definitions — a malformed file, an unresolvable reference —
-are listed on the page rather than silently dropped. Some of them are defects in
-Microsoft's own files; see `DECISIONS.md` D16.
 
 ## Verifying the write path against a real domain
 
