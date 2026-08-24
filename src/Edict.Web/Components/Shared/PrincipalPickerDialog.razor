@@ -1,0 +1,213 @@
+@using Edict.GroupPolicy
+@using Edict.GroupPolicy.Models
+@inject IGroupPolicyGateway Gateway
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Add to security filtering</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+            Choose who <strong>@GpoName</strong> should apply to. Search by name or account
+            name — a partial name is enough.
+        </MudText>
+
+        <MudTextField @bind-Value="_term"
+                      @bind-Value:after="SearchAsync"
+                      Label="Search the directory"
+                      Placeholder="Workstations, Domain Computers, a user…"
+                      Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.PersonSearch"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      DebounceInterval="400"
+                      Immediate="true"
+                      Clearable="true"
+                      Disabled="@_busy"
+                      Class="mb-3" />
+
+        @if (_searching)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+        }
+
+        <div style="max-height: 18rem; overflow-y: auto;">
+            <MudList T="DirectoryPrincipal"
+                     @bind-SelectedValue="_selected"
+                     SelectionMode="SelectionMode.SingleSelection"
+                     Dense="true">
+                @foreach (var principal in _results)
+                {
+                    <MudListItem T="DirectoryPrincipal"
+                                 Value="@principal"
+                                 Disabled="@(_busy || AlreadyFiltered(principal))"
+                                 Icon="@TypeIcon(principal.Type)">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudText Typo="Typo.body2">@principal.Name</MudText>
+
+                            @if (principal.AccountName is { } account && account != principal.Name)
+                            {
+                                <MudText Typo="Typo.caption" Class="edict-detail-label">@account</MudText>
+                            }
+
+                            @if (principal.IsWellKnown)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Default">
+                                    built-in
+                                </MudChip>
+                            }
+
+                            @if (AlreadyFiltered(principal))
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Default">
+                                    already applies
+                                </MudChip>
+                            }
+                        </MudStack>
+                    </MudListItem>
+                }
+            </MudList>
+
+            @if (_searched && _results.Count == 0 && !_searching)
+            {
+                <MudText Typo="Typo.body2" Class="edict-detail-label pa-2">
+                    Nothing in the directory matches that.
+                </MudText>
+            }
+        </div>
+
+        @if (_truncated)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                There were more matches than are shown. Narrow the search if what you want
+                is not here.
+            </MudAlert>
+        }
+
+        @if (_selected is { } selected)
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                <strong>@selected.Name</strong> will get Read and Apply on this GPO, so it will
+                start applying to them at their next policy refresh. This takes effect
+                immediately and there is no diff to preview — security filtering is a
+                permission, not a setting.
+            </MudAlert>
+        }
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                @_error
+            </MudAlert>
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())" Disabled="@_busy">Cancel</MudButton>
+        <MudButton Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || _selected is null)"
+                   OnClick="AddAsync">
+            Add it
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter] public Guid GpoId { get; set; }
+    [Parameter] public string GpoName { get; set; } = string.Empty;
+
+    /// <summary>Who already holds Apply, so they are not offered twice.</summary>
+    [Parameter] public IReadOnlyList<GpoTrustee> Existing { get; set; } = [];
+
+    private string? _term;
+    private IReadOnlyList<DirectoryPrincipal> _results = [];
+    private DirectoryPrincipal? _selected;
+    private bool _truncated;
+    private bool _searched;
+    private bool _searching;
+    private bool _busy;
+    private string? _error;
+
+    private bool AlreadyFiltered(DirectoryPrincipal principal) =>
+        Existing.Any(t => t.Name.Equals(principal.Name, StringComparison.OrdinalIgnoreCase)
+            || (t.Sid is { } sid && sid == principal.Sid));
+
+    private async Task SearchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_term))
+        {
+            _results = [];
+            _searched = false;
+            return;
+        }
+
+        _searching = true;
+        _error = null;
+        _selected = null;
+
+        try
+        {
+            var result = await Gateway.FindPrincipalsAsync(_term.Trim());
+            _results = result.Principals;
+            _truncated = result.Truncated;
+        }
+        catch (GroupPolicyException ex)
+        {
+            _error = ex.Remedy is { } remedy ? $"{ex.Message} {remedy}" : ex.Message;
+            _results = [];
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _results = [];
+        }
+        finally
+        {
+            _searching = false;
+            _searched = true;
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        if (_selected is not { } principal)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            await Gateway.SetGpoPermissionAsync(
+                GpoId, principal.Name, principal.Type, GpoPermissionLevel.Apply);
+
+            Dialog.Close(DialogResult.Ok(principal));
+        }
+        catch (GroupPolicyException ex)
+        {
+            _error = ex.Remedy is { } remedy ? $"{ex.Message} {remedy}" : ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string TypeIcon(TrusteeType type) => type switch
+    {
+        TrusteeType.Group => Icons.Material.Filled.Group,
+        TrusteeType.Computer => Icons.Material.Filled.Computer,
+        _ => Icons.Material.Filled.Person,
+    };
+}

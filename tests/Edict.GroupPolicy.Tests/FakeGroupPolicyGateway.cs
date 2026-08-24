@@ -353,6 +353,101 @@ public sealed class FakeGroupPolicyGateway : IGroupPolicyGateway, IDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Permissions per GPO, keyed by trustee name. Modelled as one level per
+    /// trustee rather than a set of rights, because that is what Set-GPPermission
+    /// exposes and what Get-GPPermission reports back.
+    /// </summary>
+    private readonly Dictionary<Guid, Dictionary<string, GpoPermissionLevel>> _permissions = [];
+
+    /// <summary>Principals the fake directory can find.</summary>
+    private readonly List<DirectoryPrincipal> _principals =
+    [
+        new("Authenticated Users", "Authenticated Users", null, "S-1-5-11", TrusteeType.Group, true),
+        new("Everyone", "Everyone", null, "S-1-1-0", TrusteeType.Group, true),
+    ];
+
+    public void AddPrincipal(string name, TrusteeType type = TrusteeType.Group, string? sid = null) =>
+        _principals.Add(new DirectoryPrincipal(
+            name, name, $"CN={name},DC=contoso,DC=com", sid, type, false));
+
+    /// <summary>The permission level a trustee currently holds on a GPO.</summary>
+    public GpoPermissionLevel PermissionOn(Guid gpoId, string trustee) =>
+        _permissions.TryGetValue(gpoId, out var held) && held.TryGetValue(trustee, out var level)
+            ? level
+            : GpoPermissionLevel.None;
+
+    public Task<PrincipalSearchResult> FindPrincipalsAsync(
+        string term,
+        CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"FindPrincipals({term})");
+
+        if (string.IsNullOrWhiteSpace(term))
+        {
+            return Task.FromResult(new PrincipalSearchResult([], false));
+        }
+
+        return Task.FromResult(new PrincipalSearchResult(
+            [.. _principals
+                .Where(p => p.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(p => p.IsWellKnown)
+                .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)],
+            false));
+    }
+
+    public Task<GpoPermissionResult> SetGpoPermissionAsync(
+        Guid gpoId,
+        string trusteeName,
+        TrusteeType trusteeType,
+        GpoPermissionLevel level,
+        CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"SetPermission({gpoId}, {trusteeName}, {level})");
+
+        if (!_gpos.ContainsKey(gpoId))
+        {
+            throw new GroupPolicyException(
+                GroupPolicyErrorCategory.Unknown, $"There is no GPO with ID {gpoId}.");
+        }
+
+        // Set-GPPermission fails on a trustee the directory does not hold, rather
+        // than creating a dangling ACE, so the fake does too.
+        if (!_principals.Any(p => p.Name.Equals(trusteeName, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new GroupPolicyException(
+                GroupPolicyErrorCategory.Unknown,
+                $"'{trusteeName}' was not found in the directory.");
+        }
+
+        if (!_permissions.TryGetValue(gpoId, out var held))
+        {
+            held = new Dictionary<string, GpoPermissionLevel>(StringComparer.OrdinalIgnoreCase);
+            _permissions[gpoId] = held;
+        }
+
+        // The script passes -Replace, so the level is set outright rather than only
+        // ever being raised. A fake that quietly refused to lower a permission would
+        // hide the exact bug that flag exists to prevent.
+        if (level == GpoPermissionLevel.None)
+        {
+            held.Remove(trusteeName);
+        }
+        else
+        {
+            held[trusteeName] = level;
+        }
+
+        return Task.FromResult(new GpoPermissionResult(
+            [.. held.Select(kv => new GpoTrustee(
+                kv.Key,
+                _principals.FirstOrDefault(p =>
+                    p.Name.Equals(kv.Key, StringComparison.OrdinalIgnoreCase))?.Sid,
+                kv.Value == GpoPermissionLevel.Apply ? GpoPermission.Apply : GpoPermission.Read,
+                Denied: false))],
+            ReadBackError: null));
+    }
+
     private const string BkpNamespace = "http://www.microsoft.com/GroupPolicy/GPOOperations";
     private const string RegistryExtensionId = "{35378EAC-683F-11D2-A89A-00C04FBBCFA2}";
 

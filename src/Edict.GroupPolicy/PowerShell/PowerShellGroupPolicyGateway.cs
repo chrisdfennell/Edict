@@ -255,6 +255,71 @@ public sealed class PowerShellGroupPolicyGateway : IGroupPolicyGateway
             cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<PrincipalSearchResult> FindPrincipalsAsync(
+        string term,
+        CancellationToken cancellationToken = default)
+    {
+        var json = await _runner.RunAsync(
+            "Find-Principal.ps1",
+            new Dictionary<string, string?>
+            {
+                ["Domain"] = _options.Domain,
+                ["Term"] = term,
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return PrincipalMapper.FromJson(json);
+    }
+
+    public async Task<GpoPermissionResult> SetGpoPermissionAsync(
+        Guid gpoId,
+        string trusteeName,
+        Models.TrusteeType trusteeType,
+        GpoPermissionLevel level,
+        CancellationToken cancellationToken = default)
+    {
+        // Changing who a GPO applies to is as consequential as linking it, and just
+        // as invisible afterwards if it goes wrong.
+        _logger.LogWarning(
+            "Setting {Trustee} ({TrusteeType}) to {Level} on GPO {GpoId}",
+            trusteeName,
+            trusteeType,
+            level,
+            gpoId);
+
+        var result = await RunWriteAsync<PermissionResultDto>(
+            "SetPermission",
+            new Dictionary<string, string?>
+            {
+                ["GpoId"] = gpoId.ToString(),
+                ["TrusteeName"] = trusteeName,
+                ["TrusteeType"] = trusteeType.ToString(),
+                ["PermissionLevel"] = level switch
+                {
+                    GpoPermissionLevel.Apply => "GpoApply",
+                    GpoPermissionLevel.Read => "GpoRead",
+                    _ => "None",
+                },
+            },
+            "Set-GPPermission",
+            cancellationToken).ConfigureAwait(false);
+
+        if (result.PermissionError is { Length: > 0 } readBackError)
+        {
+            _logger.LogWarning(
+                "The permission change on {GpoId} succeeded but could not be read back: {Error}",
+                gpoId,
+                readBackError);
+        }
+
+        return new GpoPermissionResult(
+            [.. result.Permissions.Select(InventoryMapper.MapPermission)],
+            NullIfBlank(result.PermissionError));
+    }
+
+    private static string? NullIfBlank(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value;
+
     private async Task<T> RunWriteAsync<T>(
         string operation,
         Dictionary<string, string?> parameters,

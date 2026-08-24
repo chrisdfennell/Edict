@@ -86,6 +86,8 @@ public sealed class WritePathVerifier
             await ReadsBackWhatWasWritten(pending.GpoId, cancellationToken);
             await ChangesAnExistingGpo(pending.GpoId, name, cancellationToken);
             await RecognisesANoOp(pending.GpoId, name, cancellationToken);
+            await FindsPrincipals(cancellationToken);
+            await ChangesSecurityFiltering(pending.GpoId, cancellationToken);
         }
         catch (GroupPolicyException ex)
         {
@@ -296,6 +298,99 @@ public sealed class WritePathVerifier
                     "nothing, but remove it by hand.");
             }
         }
+    }
+
+    private async Task FindsPrincipals(CancellationToken cancellationToken)
+    {
+        // "Domain" matches Domain Admins, Domain Computers and Domain Users, which
+        // exist in every domain, so this is a fair test anywhere.
+        var result = await _gateway.FindPrincipalsAsync("Domain", cancellationToken);
+
+        Record(
+            "finds principals in the directory",
+            result.Principals.Count > 0,
+            $"{result.Principals.Count} match(es) for 'Domain'"
+            + (result.Truncated ? ", truncated" : string.Empty));
+
+        var wellKnown = await _gateway.FindPrincipalsAsync("Authenticated", cancellationToken);
+
+        // Authenticated Users is not a directory object, so no search finds it. If
+        // this fails the picker cannot offer the most common trustee there is.
+        Record(
+            "offers well-known principals the directory does not hold",
+            wellKnown.Principals.Any(p => p.IsWellKnown && p.Sid == "S-1-5-11"),
+            string.Join(", ", wellKnown.Principals.Select(p => p.Name)));
+    }
+
+    /// <summary>
+    /// Proves the security filtering write path on a GPO that is linked to nothing.
+    /// </summary>
+    /// <remarks>
+    /// The case worth proving is <em>lowering</em> a permission. Set-GPPermission
+    /// only ever raises a trustee's level unless -Replace is passed, and silently
+    /// does nothing otherwise — so taking Apply away from Authenticated Users
+    /// would appear to succeed and change nothing. Everything here happens on a
+    /// throwaway, unlinked GPO, so no machine or user is affected at any point.
+    /// </remarks>
+    private async Task ChangesSecurityFiltering(Guid gpoId, CancellationToken cancellationToken)
+    {
+        const string trustee = "Authenticated Users";
+
+        static bool Applies(GpoPermissionResult result) =>
+            result.Permissions.Any(p =>
+                p.Name.EndsWith(trustee, StringComparison.OrdinalIgnoreCase)
+                && p.Permission == GroupPolicy.Models.GpoPermission.Apply
+                && !p.Denied);
+
+        static bool Reads(GpoPermissionResult result) =>
+            result.Permissions.Any(p =>
+                p.Name.EndsWith(trustee, StringComparison.OrdinalIgnoreCase)
+                && p.Permission == GroupPolicy.Models.GpoPermission.Read
+                && !p.Denied);
+
+        static bool Absent(GpoPermissionResult result) =>
+            !result.Permissions.Any(p => p.Name.EndsWith(trustee, StringComparison.OrdinalIgnoreCase));
+
+        static string Describe(GpoPermissionResult result) =>
+            result.Permissions.Count == 0
+                ? "(no permissions)"
+                : string.Join(", ", result.Permissions.Select(p => $"{p.Name}={p.Permission}"));
+
+        // Down to Read. This is the -Replace case.
+        var lowered = await _gateway.SetGpoPermissionAsync(
+            gpoId, trustee, GroupPolicy.Models.TrusteeType.Group,
+            GpoPermissionLevel.Read, cancellationToken);
+
+        Record(
+            "takes Apply away from a trustee but leaves Read",
+            Reads(lowered) && !Applies(lowered),
+            Describe(lowered));
+
+        // Back up to Apply.
+        var raised = await _gateway.SetGpoPermissionAsync(
+            gpoId, trustee, GroupPolicy.Models.TrusteeType.Group,
+            GpoPermissionLevel.Apply, cancellationToken);
+
+        Record(
+            "puts a trustee into security filtering",
+            Applies(raised),
+            Describe(raised));
+
+        // Gone entirely.
+        var removed = await _gateway.SetGpoPermissionAsync(
+            gpoId, trustee, GroupPolicy.Models.TrusteeType.Group,
+            GpoPermissionLevel.None, cancellationToken);
+
+        Record(
+            "removes a trustee from a GPO entirely",
+            Absent(removed),
+            Describe(removed));
+
+        // Left as we found it, so the GPO is deleted in the state it started in
+        // rather than in whatever state the last assertion happened to leave.
+        await _gateway.SetGpoPermissionAsync(
+            gpoId, trustee, GroupPolicy.Models.TrusteeType.Group,
+            GpoPermissionLevel.Apply, cancellationToken);
     }
 
     private void Record(string name, bool passed, string detail) =>

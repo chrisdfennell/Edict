@@ -591,3 +591,42 @@ The alternative was splitting `Invoke-GpoWrite.ps1` into one script per operatio
 That is still worth doing if it keeps growing, but it duplicates the envelope
 helpers and module-import prelude across every file, and it would not have helped
 the next script that grows past the limit on its own.
+
+## D27 — Security filtering is one primitive, and lowering a permission needs `-Replace`
+
+Who a GPO applies to is a permission on the GPO, not part of its contents, so it
+sits outside the backup-and-import path for the same reason a link does (D25):
+there is nothing to back up and nothing to diff. The confirmation carries the
+weight instead, and the inventory is re-read afterwards.
+
+The gateway exposes a single primitive, `SetGpoPermissionAsync`, because all three
+operations an operator wants are the same call at a different level:
+
+| What the operator wants | Level |
+|---|---|
+| Make the GPO apply to someone | `Apply` (GpoApply — Read and Apply) |
+| Stop it applying, but leave them able to read it | `Read` (GpoRead) |
+| Remove them from the GPO altogether | `None` |
+
+**`Set-GPPermission` is passed `-Replace` and that is not optional.** Without it
+the cmdlet only ever *raises* a trustee's permission level, and silently does
+nothing when asked to lower one. The case that matters — taking Apply away from
+Authenticated Users — would report success and change nothing. `verify` proves the
+lowering works against a real domain on a throwaway, unlinked GPO.
+
+**Removing Authenticated Users offers to keep Read, and defaults to it.** Group
+Policy is retrieved in the *computer's* security context, so a GPO scoped to a
+user group with Authenticated Users removed outright stops applying to everyone
+unless something else grants the computer account Read. That is a silent failure
+of exactly the kind this tool exists to prevent, so the dialog names it and
+suggests Domain Computers rather than letting the operator find out later.
+
+The picker searches with `anr=`, the same ambiguous name resolution GPMC's object
+picker uses, and injects the well-known principals by hand. Authenticated Users is
+not a directory object, so no search would ever return it — and it is the single
+most common trustee in a GPO's security filtering.
+
+A trustee type has to be told to `Set-GPPermission` and the inventory does not
+record one. Removal guesses from the name: trailing `$` means a computer account,
+everything else in security filtering is in practice a group. A wrong guess fails
+at the cmdlet rather than granting something unintended.

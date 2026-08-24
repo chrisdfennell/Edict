@@ -411,5 +411,12 @@ public sealed class GpoWriteServiceTests : IDisposable
         public Task UnlinkGpoAsync(
             Guid gpoId, string targetDistinguishedName,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<PrincipalSearchResult> FindPrincipalsAsync(
+            string term, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<GpoPermissionResult> SetGpoPermissionAsync(
+            Guid gpoId, string trusteeName, Models.TrusteeType trusteeType, GpoPermissionLevel level,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

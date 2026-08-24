@@ -126,7 +126,12 @@ public static class InventoryMapper
             PermissionError = NullIfBlank(dto.PermissionError),
         };
 
-    private static GpoTrustee MapPermission(PermissionDto dto) => new(
+    /// <summary>
+    /// Also used for the permissions read back after a security filtering change,
+    /// so what the operator sees afterwards is mapped the same way as what they saw
+    /// before it.
+    /// </summary>
+    internal static GpoTrustee MapPermission(PermissionDto dto) => new(
         Name: dto.Trustee ?? dto.Sid ?? "(unknown)",
         Sid: NullIfBlank(dto.Sid),
         Permission: ParsePermission(dto.Permission),

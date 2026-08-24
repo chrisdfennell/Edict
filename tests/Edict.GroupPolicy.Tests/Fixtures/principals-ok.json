@@ -1,0 +1,56 @@
+{
+  "ok": true,
+  "data": {
+    "principals": [
+      {
+        "name": "Authenticated Users",
+        "accountName": "Authenticated Users",
+        "distinguishedName": null,
+        "sid": "S-1-5-11",
+        "type": "Group",
+        "wellKnown": true
+      },
+      {
+        "name": "Workstation Admins",
+        "accountName": "WkstnAdmins",
+        "distinguishedName": "CN=Workstation Admins,OU=Groups,DC=contoso,DC=com",
+        "sid": "S-1-5-21-1111111111-2222222222-3333333333-1104",
+        "type": "Group",
+        "wellKnown": false
+      },
+      {
+        "name": "DESKTOP-01",
+        "accountName": "DESKTOP-01$",
+        "distinguishedName": "CN=DESKTOP-01,OU=Workstations,DC=contoso,DC=com",
+        "sid": "S-1-5-21-1111111111-2222222222-3333333333-1201",
+        "type": "Computer",
+        "wellKnown": false
+      },
+      {
+        "name": "Alex Worth",
+        "accountName": "aworth",
+        "distinguishedName": "CN=Alex Worth,OU=Staff,DC=contoso,DC=com",
+        "sid": "S-1-5-21-1111111111-2222222222-3333333333-1301",
+        "type": "User",
+        "wellKnown": false
+      },
+      {
+        "name": "",
+        "accountName": "broken",
+        "distinguishedName": "CN=,DC=contoso,DC=com",
+        "sid": null,
+        "type": "User",
+        "wellKnown": false
+      },
+      {
+        "name": "Unclassified Object",
+        "accountName": "",
+        "distinguishedName": "CN=Unclassified Object,DC=contoso,DC=com",
+        "sid": null,
+        "type": "somethingElse",
+        "wellKnown": false
+      }
+    ],
+    "truncated": true
+  }
+}

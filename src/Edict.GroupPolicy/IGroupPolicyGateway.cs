@@ -91,7 +91,76 @@ public interface IGroupPolicyGateway
         Guid gpoId,
         string targetDistinguishedName,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Finds users, groups and computers by name, for choosing who a GPO applies to.
+    /// </summary>
+    Task<PrincipalSearchResult> FindPrincipalsAsync(
+        string term,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Sets one trustee's permission on a GPO, and returns the permissions as the
+    /// directory reports them afterwards rather than as they were requested.
+    /// </summary>
+    /// <remarks>
+    /// Security filtering is a permission, not part of the GPO's contents, so like
+    /// a link this is outside the backup-and-import path and has no diff to preview
+    /// (D25). It is a single primitive because all three cases are the same call:
+    /// <see cref="GpoPermissionLevel.Apply"/> puts a trustee into security
+    /// filtering, <see cref="GpoPermissionLevel.Read"/> takes them out but leaves
+    /// them able to read the GPO, and <see cref="GpoPermissionLevel.None"/> removes
+    /// them entirely.
+    /// </remarks>
+    Task<GpoPermissionResult> SetGpoPermissionAsync(
+        Guid gpoId,
+        string trusteeName,
+        Models.TrusteeType trusteeType,
+        GpoPermissionLevel level,
+        CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// The permission levels Set-GPPermission understands, of the ones Edict offers.
+/// </summary>
+public enum GpoPermissionLevel
+{
+    /// <summary>No permissions at all: the trustee is removed from the GPO.</summary>
+    None,
+
+    /// <summary>Read, but not apply. A trustee at this level is not in security filtering.</summary>
+    Read,
+
+    /// <summary>Read and apply. This is what security filtering means.</summary>
+    Apply,
+}
+
+/// <summary>A user, group or computer that could be given a permission on a GPO.</summary>
+public sealed record DirectoryPrincipal(
+    string Name,
+    string? AccountName,
+    string? DistinguishedName,
+    string? Sid,
+    Models.TrusteeType Type,
+    bool IsWellKnown);
+
+/// <param name="Truncated">
+/// True when the directory had more matches than were returned. Shown to the
+/// operator, because a picker that quietly hides the account someone is looking
+/// for is worse than one that admits it.
+/// </param>
+public sealed record PrincipalSearchResult(
+    IReadOnlyList<DirectoryPrincipal> Principals,
+    bool Truncated);
+
+/// <param name="Permissions">The GPO's permissions as read back after the change.</param>
+/// <param name="ReadBackError">
+/// Set when the change succeeded but the permissions could not be read back. The
+/// change still happened; only the confirmation is missing.
+/// </param>
+public sealed record GpoPermissionResult(
+    IReadOnlyList<Models.GpoTrustee> Permissions,
+    string? ReadBackError);
 
 /// <summary>A container a GPO can be linked to.</summary>
 public sealed record ScopeOfManagement(

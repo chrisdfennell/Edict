@@ -20,6 +20,18 @@ public enum SomType
 }
 
 /// <summary>A permission a trustee holds on a GPO.</summary>
+/// <summary>What kind of directory object a trustee is.</summary>
+/// <remarks>
+/// Set-GPPermission needs this told to it — it does not work it out from the name
+/// — and gets it wrong loudly rather than quietly if it disagrees.
+/// </remarks>
+public enum TrusteeType
+{
+    User,
+    Group,
+    Computer,
+}
+
 public enum GpoPermission
 {
     Unknown,

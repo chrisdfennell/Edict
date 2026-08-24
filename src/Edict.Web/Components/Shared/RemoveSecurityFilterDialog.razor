@@ -1,0 +1,143 @@
+@using Edict.GroupPolicy
+@using Edict.GroupPolicy.Models
+@inject IGroupPolicyGateway Gateway
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Stop applying to @TrusteeName?</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            <strong>@GpoName</strong> will no longer apply to <strong>@TrusteeName</strong>.
+            The GPO's settings are untouched.
+        </MudText>
+
+        @if (IsAuthenticatedUsers)
+        {
+            @* Removing Authenticated Users outright is the standard hardening step
+               and also the standard way to break a GPO, so both outcomes are spelled
+               out rather than hidden behind one button. *@
+            <MudRadioGroup T="bool" @bind-Value="_keepRead">
+                <MudRadio T="bool" Value="true" Color="Color.Primary" Dense="true">
+                    <MudText Typo="Typo.body2">
+                        <strong>Leave them able to read it</strong> — recommended
+                    </MudText>
+                    <MudText Typo="Typo.caption" Class="edict-detail-label d-block">
+                        Removes Apply and keeps Read. This is what you want when you are
+                        scoping the GPO to a specific group instead.
+                    </MudText>
+                </MudRadio>
+
+                <MudRadio T="bool" Value="false" Color="Color.Error" Dense="true" Class="mt-2">
+                    <MudText Typo="Typo.body2">
+                        <strong>Remove them entirely</strong>
+                    </MudText>
+                    <MudText Typo="Typo.caption" Class="edict-detail-label d-block">
+                        Removes Read as well.
+                    </MudText>
+                </MudRadio>
+            </MudRadioGroup>
+
+            @if (!_keepRead)
+            {
+                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                    Group Policy is retrieved in the <em>computer's</em> security context, not the
+                    user's. If nothing else grants the computer account Read, this GPO will
+                    silently stop applying to everyone — including the group you are scoping it
+                    to. Add <strong>Domain Computers</strong> with Read first if you go this way.
+                </MudAlert>
+            }
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
+                @if (IsLastFilter)
+                {
+                    <text>
+                        This is the only principal this GPO applies to. Removing it leaves the
+                        GPO applying to nothing at all.
+                    </text>
+                }
+                else
+                {
+                    <text>
+                        This takes effect immediately. There is no diff to preview — security
+                        filtering is a permission, not a setting.
+                    </text>
+                }
+            </MudAlert>
+        }
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                @_error
+            </MudAlert>
+        }
+
+        @if (_busy)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-3" />
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())" Disabled="@_busy">Cancel</MudButton>
+        <MudButton Color="@(_keepRead && IsAuthenticatedUsers ? Color.Primary : Color.Error)"
+                   Variant="Variant.Filled"
+                   Disabled="@_busy"
+                   OnClick="RemoveAsync">
+            @(IsAuthenticatedUsers && _keepRead ? "Remove Apply, keep Read" : "Remove")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter] public Guid GpoId { get; set; }
+    [Parameter] public string GpoName { get; set; } = string.Empty;
+    [Parameter] public string TrusteeName { get; set; } = string.Empty;
+    [Parameter] public TrusteeType TrusteeType { get; set; } = TrusteeType.Group;
+
+    /// <summary>True when nothing else holds Apply on this GPO.</summary>
+    [Parameter] public bool IsLastFilter { get; set; }
+
+    private bool _keepRead = true;
+    private bool _busy;
+    private string? _error;
+
+    private bool IsAuthenticatedUsers =>
+        TrusteeName.EndsWith("Authenticated Users", StringComparison.OrdinalIgnoreCase);
+
+    private async Task RemoveAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var level = IsAuthenticatedUsers && _keepRead
+                ? GpoPermissionLevel.Read
+                : GpoPermissionLevel.None;
+
+            await Gateway.SetGpoPermissionAsync(GpoId, TrusteeName, TrusteeType, level);
+
+            Dialog.Close(DialogResult.Ok(TrusteeName));
+        }
+        catch (GroupPolicyException ex)
+        {
+            _error = ex.Remedy is { } remedy ? $"{ex.Message} {remedy}" : ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

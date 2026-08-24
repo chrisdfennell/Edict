@@ -107,6 +107,30 @@ internal sealed class ScopesData
     [JsonPropertyName("problems")] public List<string> Problems { get; set; } = [];
 }
 
+internal sealed class PrincipalDto
+{
+    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("accountName")] public string? AccountName { get; set; }
+    [JsonPropertyName("distinguishedName")] public string? DistinguishedName { get; set; }
+    [JsonPropertyName("sid")] public string? Sid { get; set; }
+    [JsonPropertyName("type")] public string? Type { get; set; }
+    [JsonPropertyName("wellKnown")] public bool WellKnown { get; set; }
+}
+
+internal sealed class PrincipalsData
+{
+    [JsonPropertyName("principals")] public List<PrincipalDto> Principals { get; set; } = [];
+    [JsonPropertyName("truncated")] public bool Truncated { get; set; }
+}
+
+internal sealed class PermissionResultDto
+{
+    [JsonPropertyName("trustee")] public string? Trustee { get; set; }
+    [JsonPropertyName("permissionLevel")] public string? PermissionLevel { get; set; }
+    [JsonPropertyName("permissions")] public List<PermissionDto> Permissions { get; set; } = [];
+    [JsonPropertyName("permissionError")] public string? PermissionError { get; set; }
+}
+
 internal sealed class LinkResultDto
 {
     [JsonPropertyName("target")] public string? Target { get; set; }

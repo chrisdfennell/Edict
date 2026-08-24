@@ -219,6 +219,56 @@ try {
             Out-Envelope @{ ok = $true; data = @{ target = $Target } }
         }
 
+        'SetPermission' {
+            # Security filtering is a permission on the GPO, not part of its
+            # contents, so like a link this has no diff to preview (DECISIONS.md
+            # D3). The caller confirms instead.
+            #
+            # -Replace is not optional. Without it Set-GPPermission only ever
+            # raises a trustee's permission level and silently does nothing when
+            # asked to lower one, which is exactly the case that matters here:
+            # taking Apply away from Authenticated Users.
+            $arguments = @{
+                Guid            = [Guid]$GpoId
+                TargetName      = $TrusteeName
+                TargetType      = $TrusteeType
+                PermissionLevel = $PermissionLevel
+                Replace         = $true
+                Domain          = $Domain
+            }
+
+            Set-GPPermission @arguments | Out-Null
+
+            # Read the permissions back rather than reporting what we asked for.
+            # What the directory now says is the only answer worth returning.
+            $permissions = @()
+            $permissionError = $null
+
+            try {
+                foreach ($p in @(Get-GPPermission -Guid ([Guid]$GpoId) -All -Domain $Domain)) {
+                    $permissions += @{
+                        trustee     = [string]$p.Trustee.Name
+                        sid         = $(if ($p.Trustee.Sid) { [string]$p.Trustee.Sid } else { $null })
+                        permission  = [string]$p.Permission
+                        denied      = [bool]$p.Denied
+                    }
+                }
+            }
+            catch {
+                $permissionError = $_.Exception.Message
+            }
+
+            Out-Envelope @{
+                ok   = $true
+                data = @{
+                    trustee         = $TrusteeName
+                    permissionLevel = $PermissionLevel
+                    permissions     = $permissions
+                    permissionError = $permissionError
+                }
+            }
+        }
+
         'Delete' {
             Remove-GPO -Guid ([Guid]$GpoId) -Domain $Domain | Out-Null
             Out-Envelope @{ ok = $true; data = @{ deleted = $true } }
