@@ -1,0 +1,186 @@
+@using Edict.Admx.Model
+@using Edict.GroupPolicy
+@using Edict.Policy
+@inject IRecipeStore Store
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Save as a recipe</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+            Keeps these @Staged.Count setting(s) so the same configuration can be applied to
+            another GPO later. This writes nothing to the domain.
+        </MudText>
+
+        <MudTextField T="string"
+                      @bind-Value="_name"
+                      @bind-Value:after="SuggestId"
+                      Label="Name"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Immediate="true"
+                      Disabled="@_busy"
+                      Class="mb-3" />
+
+        <MudTextField T="string"
+                      @bind-Value="_id"
+                      @bind-Value:after="OnIdEditedAsync"
+                      Label="Id"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Immediate="true"
+                      Disabled="@_busy"
+                      HelperText="Letters, digits, hyphens and underscores. Used as the file name."
+                      Class="mb-3" />
+
+        <MudTextField T="string"
+                      @bind-Value="_description"
+                      Label="Description (optional)"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Lines="2"
+                      Disabled="@_busy"
+                      Class="mb-3" />
+
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+            Values are saved exactly as staged. To make one adjustable, add a parameter to the
+            recipe's JSON afterwards and refer to it as <code>{{Name}}</code>.
+        </MudAlert>
+
+        @if (_existing)
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                A recipe with this id already exists and will be replaced. Its previous version
+                stays in the repository's history.
+            </MudAlert>
+        }
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                @_error
+            </MudAlert>
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())" Disabled="@_busy">Cancel</MudButton>
+        <MudButton Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_name) || !RecipeFile.IsValidId(_id))"
+                   OnClick="SaveAsync">
+            Save
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter]
+    public IReadOnlyList<(PolicyDefinition Policy, PolicySelection Selection)> Staged { get; set; } = [];
+
+    private string _name = string.Empty;
+    private string _id = string.Empty;
+    private string _description = string.Empty;
+    private bool _existing;
+    private bool _busy;
+    private string? _error;
+
+    /// <summary>
+    /// Fills the id from the name until the operator edits it themselves, so the
+    /// common case needs no thought and the awkward case is still reachable.
+    /// </summary>
+    private async Task SuggestId()
+    {
+        if (_idEdited)
+        {
+            return;
+        }
+
+        _id = Slug(_name);
+        await CheckExistingAsync();
+    }
+
+    private bool _idEdited;
+
+    /// <summary>
+    /// Once the id has been typed into, the name stops overwriting it.
+    /// </summary>
+    private async Task OnIdEditedAsync()
+    {
+        _idEdited = true;
+        await CheckExistingAsync();
+    }
+
+    private async Task CheckExistingAsync()
+    {
+        if (!RecipeFile.IsValidId(_id))
+        {
+            _existing = false;
+            return;
+        }
+
+        try
+        {
+            _existing = await Store.GetAsync(_id) is not null;
+        }
+        catch
+        {
+            _existing = false;
+        }
+    }
+
+    private static string Slug(string value)
+    {
+        var slug = new string([.. value
+            .Trim()
+            .ToLowerInvariant()
+            .Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-')]);
+
+        while (slug.Contains("--", StringComparison.Ordinal))
+        {
+            slug = slug.Replace("--", "-", StringComparison.Ordinal);
+        }
+
+        slug = slug.Trim('-');
+
+        return slug.Length > 64 ? slug[..64].TrimEnd('-') : slug;
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var recipe = RecipeBinder.Capture(
+                _id.Trim(),
+                _name.Trim(),
+                string.IsNullOrWhiteSpace(_description) ? null : _description.Trim(),
+                Staged);
+
+            // Written and read back before it is called saved. A recipe that cannot
+            // be parsed again is not one.
+            await Store.SaveAsync(recipe, EdictActor.Current());
+
+            var stored = await Store.GetAsync(recipe.Id)
+                ?? throw new InvalidOperationException(
+                    "The recipe was written but could not be read back from the repository.");
+
+            Dialog.Close(DialogResult.Ok(stored.Recipe.Name));
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

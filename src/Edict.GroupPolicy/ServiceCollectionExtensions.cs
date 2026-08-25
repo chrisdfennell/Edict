@@ -19,12 +19,16 @@ public static class ServiceCollectionExtensions
         services.Configure<GpoHistoryOptions>(
             configuration.GetSection(GpoHistoryOptions.SectionName));
 
+        services.Configure<RecipeStoreOptions>(
+            configuration.GetSection(RecipeStoreOptions.SectionName));
+
         services.TryAddTimeProvider();
         services.AddSingleton<PowerShellRunner>();
         services.AddSingleton<IGroupPolicyGateway, PowerShellGroupPolicyGateway>();
         services.AddSingleton<IGpoHistory, GpoHistory>();
         services.AddSingleton<IGpoHistoryReader, GpoHistoryReader>();
         services.AddSingleton<GpoWriteService>();
+        services.AddSingleton<IRecipeStore, RecipeStore>();
 
         return services;
     }

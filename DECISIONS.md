@@ -679,3 +679,49 @@ is still assignable, and nothing parsed here is ever written back.
 
 Showing the query beside the filter's name is the point of the screen. GPMC puts
 it two clicks away, which is why nobody checks it before assigning.
+
+## D29 — A recipe stages into the change set; it is never a second way to write
+
+A recipe is a parameterised set of Administrative Template settings, one JSON file
+per recipe in its own git repository. Applying one does not touch the domain: it
+stages settings into the ordinary change set, which is then targeted at a GPO,
+previewed and applied exactly like a hand-made change.
+
+That is the whole design constraint. A recipe that could write to the domain
+directly would be a second write path, and the brief allows one (D1). Because it
+stages, a recipe inherits the automatic backup, the mandatory preview and the
+read-back for free, and there is nothing extra to get right.
+
+**Its own repository, not a folder in the history repo.** The history repository's
+commits *are* the record of what changed in the domain; a timeline that
+interleaved "someone edited a template" with "this GPO changed" would answer
+neither question well. Recipes live in `C:\ProgramData\Edict\recipes`, local and
+with no remote, for the same reason the history repo has none (D10): a recipe is
+domain policy in template form.
+
+**Unlike the history, a failed recipe save is not swallowed.** Recording history
+must never fail a change that already happened, so those errors are logged and
+ignored (D24). Saving a recipe is the operator's entire intent — losing it quietly
+would be worse than an error.
+
+Decisions inside the format:
+
+- **An unresolved placeholder is always a problem, never a value.** Writing the
+  literal text `{{LockTimeout}}` into a policy would produce a GPO that looks
+  configured and does nothing sensible.
+- **A recipe with problems is not returned at all.** Half a recipe applied to a
+  GPO is worse than none — the same reason `PolicyEmitResult` refuses a selection
+  it cannot express.
+- **A referenced policy the catalog no longer holds blocks the whole recipe.**
+  Central Stores change. Applying the four settings that still exist and saying
+  nothing about the fifth is exactly this project's failure mode.
+- **An unknown `schemaVersion` is refused, not guessed at.** A later build may mean
+  something different by the same fields.
+- **The id must be safe as a file name**, because it is one, and a file name that
+  can climb out of the recipe folder is a hole.
+- **Values are captured literally.** "Save as a recipe" records what was staged;
+  turning a value into a parameter is a deliberate edit afterwards, because only
+  the operator knows which values are the variable ones.
+
+Recipes describe Administrative Templates only, so the brief's "map department
+drives" example is still out of reach — that needs Group Policy Preferences.

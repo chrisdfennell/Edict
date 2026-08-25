@@ -20,6 +20,13 @@
 
     @if (!Session.ChangeSet.IsEmpty)
     {
+        <MudButton StartIcon="@Icons.Material.Filled.BookmarkAdd"
+                   Variant="Variant.Outlined"
+                   Size="Size.Small"
+                   OnClick="SaveAsRecipeAsync">
+            Save as a recipe
+        </MudButton>
+
         <MudButton StartIcon="@Icons.Material.Filled.DeleteSweep"
                    Variant="Variant.Text"
                    Size="Size.Small"
@@ -361,6 +368,27 @@
         Session.Clear();
 
         Snackbar.Add($"Discarded {count} staged setting(s).", MudBlazor.Severity.Info);
+    }
+
+    /// <summary>
+    /// Keeps what is staged as a template. Deliberately separate from applying:
+    /// saving a recipe writes nothing to the domain, and the operator may well save
+    /// one and then decide not to apply it.
+    /// </summary>
+    private async Task SaveAsRecipeAsync()
+    {
+        var parameters = new DialogParameters<SaveRecipeDialog>
+        {
+            { x => x.Staged, Session.ChangeSet.Staged.ToList() },
+        };
+
+        var dialog = await Dialogs.ShowAsync<SaveRecipeDialog>("Save as a recipe", parameters);
+        var result = await dialog.Result;
+
+        if (result is { Canceled: false, Data: string name })
+        {
+            Snackbar.Add($"Saved '{name}'. It is on the Recipes page.", MudBlazor.Severity.Success);
+        }
     }
 
     private async Task PreviewAsync()

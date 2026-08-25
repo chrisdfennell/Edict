@@ -150,7 +150,7 @@ failure, not a warning.
 | 2 | ADMX catalog — parse, cache, search | Done |
 | 3 | Backup emitter and `Import-GPO` | Done, verified against a live domain |
 | 4 | Editing UI — stage, preview, apply, link | Done |
-| 5 | Recipes — parameterised templates as JSON | Not started |
+| 5 | Recipes — parameterised templates as JSON | Done |
 | 6 | History — the git-backed backup repo as a timeline | Done |
 
 Administrative Templates only. Security settings and Preferences are not yet

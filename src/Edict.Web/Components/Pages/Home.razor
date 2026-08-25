@@ -130,6 +130,26 @@
         </MudPaper>
     </MudItem>
 
+    <MudItem xs="12">
+        <MudPaper Class="pa-4" Elevation="1">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                <MudIcon Icon="@Icons.Material.Filled.Bookmarks" Color="Color.Primary" />
+                <MudText Typo="Typo.subtitle1">Repeat something</MudText>
+                <MudSpacer />
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                           Href="/recipes">
+                    Recipes
+                </MudButton>
+            </MudStack>
+
+            <MudText Typo="Typo.body2" Class="edict-detail-label">
+                A configuration worked out once, saved as a recipe and applied again — to a new
+                GPO, or to a second site. Applying one stages its settings into the change set,
+                so it is previewed and backed up like anything else.
+            </MudText>
+        </MudPaper>
+    </MudItem>
+
     @* --- Anything that wants attention ------------------------------------- *@
 
     @if (_attention.Count > 0)

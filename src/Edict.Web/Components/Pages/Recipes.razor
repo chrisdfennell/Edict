@@ -1,0 +1,191 @@
+@page "/recipes"
+@using Edict.GroupPolicy
+@using Edict.Policy
+@inject IRecipeStore Store
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Recipes — Edict</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
+    <MudText Typo="Typo.h5" HtmlTag="h1">Recipes</MudText>
+    <MudSpacer />
+
+    <MudButton StartIcon="@Icons.Material.Filled.Refresh"
+               Variant="Variant.Outlined"
+               Size="Size.Small"
+               Disabled="@_loading"
+               OnClick="LoadAsync">
+        Refresh
+    </MudButton>
+</MudStack>
+
+<MudText Typo="Typo.body1" Class="edict-detail-label mb-4">
+    A configuration worked out once, kept so it can be applied again. Applying a recipe
+    stages its settings into the change set — it is previewed and applied like anything
+    else, with a backup taken first.
+</MudText>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
+}
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-4">
+        The recipe repository could not be read: @_error
+    </MudAlert>
+}
+
+@if (_catalog is { Broken.Count: > 0 } withBroken)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
+        <MudText Typo="Typo.subtitle2" Class="mb-1">
+            @withBroken.Broken.Count file(s) in the recipe folder could not be read
+        </MudText>
+
+        @foreach (var broken in withBroken.Broken)
+        {
+            <MudText Typo="Typo.body2" Class="mt-2"><strong>@broken.FileName</strong></MudText>
+
+            @foreach (var problem in broken.Problems)
+            {
+                <MudText Typo="Typo.caption" Class="d-block edict-detail-label">@problem</MudText>
+            }
+        }
+    </MudAlert>
+}
+
+@if (_catalog is { Recipes.Count: 0 } && !_loading && _error is null)
+{
+    <MudPaper Class="pa-6" Elevation="1">
+        <MudText Typo="Typo.subtitle1" Class="mb-2">No recipes yet</MudText>
+        <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+            Stage some settings in the change set, then choose <em>Save as a recipe</em>.
+            That captures what you configured so it can be applied to another GPO later.
+        </MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Href="/catalog">
+            Find some settings
+        </MudButton>
+    </MudPaper>
+}
+
+@if (_catalog is { Recipes.Count: > 0 } catalog)
+{
+    <MudGrid Spacing="3">
+        @foreach (var stored in catalog.Recipes)
+        {
+            <MudItem xs="12" md="6">
+                <MudPaper Class="pa-4" Elevation="1" Style="height: 100%;">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
+                        <MudText Typo="Typo.subtitle1">@stored.Recipe.Name</MudText>
+                        <MudSpacer />
+                        <MudTooltip Text="Delete this recipe. It stays in the repository's history.">
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                           Size="Size.Small"
+                                           Color="Color.Error"
+                                           OnClick="@(() => DeleteAsync(stored))" />
+                        </MudTooltip>
+                    </MudStack>
+
+                    @if (stored.Recipe.Description is { } description)
+                    {
+                        <MudText Typo="Typo.body2" Class="edict-detail-label mb-2">@description</MudText>
+                    }
+
+                    <MudStack Row="true" Spacing="2" Class="mb-3">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text">
+                            @stored.Recipe.Settings.Count setting(s)
+                        </MudChip>
+
+                        @if (stored.Recipe.Parameters.Count > 0)
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Primary">
+                                @stored.Recipe.Parameters.Count parameter(s)
+                            </MudChip>
+                        }
+                    </MudStack>
+
+                    @if (stored.Warnings.Count > 0)
+                    {
+                        @foreach (var warning in stored.Warnings)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block mb-1">
+                                @warning
+                            </MudText>
+                        }
+                    }
+
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Size="Size.Small"
+                               Href="@($"/recipes/{stored.Recipe.Id}")">
+                        Use this recipe
+                    </MudButton>
+                </MudPaper>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    private RecipeCatalog? _catalog;
+    private bool _loading = true;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            _catalog = await Store.ListAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _catalog = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task DeleteAsync(StoredRecipe stored)
+    {
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.Title, "Delete this recipe?" },
+            { x => x.Message, $"'{stored.Recipe.Name}' will be removed from the recipe folder." },
+            { x => x.Consequence, "No GPO is affected. The recipe stays in the repository's git "
+                + "history, so it can be recovered." },
+            { x => x.ConsequenceSeverity, Severity.Info },
+            { x => x.ConfirmText, "Delete" },
+            { x => x.ConfirmColor, Color.Error },
+        };
+
+        var dialog = await Dialogs.ShowAsync<ConfirmDialog>("Delete recipe", parameters);
+
+        if (await dialog.Result is not { Canceled: false })
+        {
+            return;
+        }
+
+        try
+        {
+            await Store.DeleteAsync(stored.Recipe.Id, EdictActor.Current());
+            Snackbar.Add($"Deleted '{stored.Recipe.Name}'.", MudBlazor.Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, MudBlazor.Severity.Error);
+        }
+
+        await LoadAsync();
+    }
+}

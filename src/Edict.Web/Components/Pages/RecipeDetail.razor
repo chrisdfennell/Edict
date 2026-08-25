@@ -1,0 +1,297 @@
+@page "/recipes/{Id}"
+@using Edict.Admx.Model
+@using Edict.GroupPolicy
+@using Edict.Policy
+@using Edict.Web.Services
+@inject IRecipeStore Store
+@inject Edict.Data.PolicyCatalogStore Catalog
+@inject PolicyEditSession Session
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+<PageTitle>@(_stored?.Recipe.Name ?? "Recipe") — Edict</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudButton StartIcon="@Icons.Material.Filled.ArrowBack"
+               Variant="Variant.Text"
+               Size="Size.Small"
+               Href="/recipes">
+        All recipes
+    </MudButton>
+</MudStack>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_stored is null)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+        There is no recipe with id <strong>@Id</strong>.
+    </MudAlert>
+}
+else
+{
+    <MudText Typo="Typo.h5" HtmlTag="h1" Class="mb-1">@_stored.Recipe.Name</MudText>
+
+    @if (_stored.Recipe.Description is { } description)
+    {
+        <MudText Typo="Typo.body2" Class="edict-detail-label mb-4">@description</MudText>
+    }
+
+    <MudGrid Spacing="4">
+
+        @* --- Parameters ---------------------------------------------------- *@
+
+        @if (_stored.Recipe.Parameters.Count > 0)
+        {
+            <MudItem xs="12" md="6">
+                <MudPaper Class="pa-4" Elevation="1">
+                    <MudText Typo="Typo.subtitle1" Class="mb-3">Values</MudText>
+
+                    @foreach (var parameter in _stored.Recipe.Parameters)
+                    {
+                        <div class="mb-3">
+                            @switch (parameter.Type)
+                            {
+                                case RecipeParameterType.Choice:
+                                    <MudSelect T="string"
+                                               Label="@parameter.Label"
+                                               Value="@Value(parameter.Name)"
+                                               ValueChanged="@(v => Set(parameter.Name, v))"
+                                               Variant="Variant.Outlined"
+                                               Margin="Margin.Dense"
+                                               HelperText="@parameter.Help">
+                                        @foreach (var choice in parameter.Choices)
+                                        {
+                                            <MudSelectItem T="string" Value="@choice">@choice</MudSelectItem>
+                                        }
+                                    </MudSelect>
+                                    break;
+
+                                case RecipeParameterType.Boolean:
+                                    <MudSwitch T="bool"
+                                               Value="@(bool.TryParse(Value(parameter.Name), out var on) && on)"
+                                               ValueChanged="@(v => Set(parameter.Name, v.ToString().ToLowerInvariant()))"
+                                               Color="Color.Primary">
+                                        @parameter.Label
+                                    </MudSwitch>
+
+                                    @if (parameter.Help is { } booleanHelp)
+                                    {
+                                        <MudText Typo="Typo.caption" Class="edict-detail-label d-block">
+                                            @booleanHelp
+                                        </MudText>
+                                    }
+                                    break;
+
+                                default:
+                                    <MudTextField T="string"
+                                                  Label="@parameter.Label"
+                                                  Value="@Value(parameter.Name)"
+                                                  ValueChanged="@(v => Set(parameter.Name, v))"
+                                                  Variant="Variant.Outlined"
+                                                  Margin="Margin.Dense"
+                                                  Immediate="true"
+                                                  InputType="@(parameter.Type == RecipeParameterType.Number
+                                                      ? InputType.Number : InputType.Text)"
+                                                  HelperText="@HelpFor(parameter)" />
+                                    break;
+                            }
+                        </div>
+                    }
+                </MudPaper>
+            </MudItem>
+        }
+
+        @* --- What it configures -------------------------------------------- *@
+
+        <MudItem xs="12" md="@(_stored.Recipe.Parameters.Count > 0 ? 6 : 12)">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudText Typo="Typo.subtitle1" Class="mb-3">
+                    What this configures (@_stored.Recipe.Settings.Count)
+                </MudText>
+
+                <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                    <tbody>
+                        @foreach (var setting in _stored.Recipe.Settings)
+                        {
+                            var missing = _binding?.Missing.Any(m => m.PolicyId == setting.PolicyId) == true;
+
+                            <tr>
+                                <td>
+                                    <MudText Typo="Typo.body2">
+                                        @(setting.PolicyName ?? setting.PolicyId)
+                                    </MudText>
+
+                                    @if (missing)
+                                    {
+                                        <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">
+                                            Not in this domain's catalog.
+                                        </MudText>
+                                    }
+                                </td>
+                                <td style="width: 8rem;">
+                                    <MudText Typo="Typo.body2">@setting.State</MudText>
+                                </td>
+                                <td style="width: 6rem;">
+                                    <MudText Typo="Typo.body2" Class="edict-detail-label">@setting.Hive</MudText>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+
+        @* --- Stage it ------------------------------------------------------ *@
+
+        <MudItem xs="12">
+            <MudPaper Class="pa-4" Elevation="1">
+                @if (_binding is { Missing.Count: > 0 } incomplete)
+                {
+                    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+                        @incomplete.Missing.Count of this recipe's settings are not in the
+                        catalog for this domain, so it cannot be applied as written. Applying
+                        the rest would leave a GPO that looks configured and is not.
+                    </MudAlert>
+                }
+
+                @if (_binding is { Problems.Count: > 0 } problems)
+                {
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+                        @foreach (var problem in problems.Problems)
+                        {
+                            <MudText Typo="Typo.body2">@problem</MudText>
+                        }
+                    </MudAlert>
+                }
+
+                @if (Session.ChangeSet.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+                        @Session.ChangeSet.Count setting(s) are already staged. These will be added
+                        to them; anything configuring the same policy is replaced.
+                    </MudAlert>
+                }
+
+                <MudStack Row="true" AlignItems="AlignItems.Center">
+                    <MudText Typo="Typo.body2" Class="edict-detail-label">
+                        Nothing is written yet. Staging puts these settings in the change set,
+                        where you choose the GPO and see the diff.
+                    </MudText>
+                    <MudSpacer />
+                    <MudButton StartIcon="@Icons.Material.Filled.PlaylistAdd"
+                               Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Disabled="@(_binding is null || !_binding.IsValid)"
+                               OnClick="Stage">
+                        Stage @(_binding?.Staged.Count ?? 0) setting(s)
+                    </MudButton>
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+
+    </MudGrid>
+}
+
+@code {
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+
+    private StoredRecipe? _stored;
+    private Dictionary<string, string?> _values = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, PolicyDefinition> _policies = new(StringComparer.OrdinalIgnoreCase);
+    private RecipeBindResult? _binding;
+    private bool _loading = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _stored = await Store.GetAsync(Id);
+
+            if (_stored is null)
+            {
+                return;
+            }
+
+            _values = new Dictionary<string, string?>(
+                RecipeBinder.DefaultValues(_stored.Recipe), StringComparer.OrdinalIgnoreCase);
+
+            // Resolved once here rather than per keystroke: the catalog is a
+            // database, and rebinding happens on every parameter change.
+            _policies = new Dictionary<string, PolicyDefinition>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var setting in _stored.Recipe.Settings)
+            {
+                if (await Catalog.GetAsync(setting.PolicyId) is { } policy)
+                {
+                    _policies[setting.PolicyId] = policy;
+                }
+            }
+
+            Rebind();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private string? Value(string name) =>
+        _values.TryGetValue(name, out var value) ? value : null;
+
+    private void Set(string name, string? value)
+    {
+        _values[name] = value;
+        Rebind();
+    }
+
+    private void Rebind()
+    {
+        if (_stored is null)
+        {
+            return;
+        }
+
+        _binding = RecipeBinder.Bind(
+            _stored.Recipe,
+            _values,
+            id => _policies.TryGetValue(id, out var policy) ? policy : null);
+    }
+
+    private static string? HelpFor(RecipeParameter parameter)
+    {
+        var bounds = (parameter.Minimum, parameter.Maximum) switch
+        {
+            ({ } min, { } max) => $"Between {min} and {max}.",
+            ({ } min, null) => $"At least {min}.",
+            (null, { } max) => $"At most {max}.",
+            _ => null,
+        };
+
+        return string.Join(" ", new[] { parameter.Help, bounds }.Where(s => s is not null));
+    }
+
+    private void Stage()
+    {
+        if (_binding is not { IsValid: true } binding || _stored is null)
+        {
+            return;
+        }
+
+        foreach (var (policy, selection) in binding.Staged)
+        {
+            Session.Stage(policy, selection);
+        }
+
+        Snackbar.Add(
+            $"Staged {binding.Staged.Count} setting(s) from '{_stored.Recipe.Name}'.",
+            MudBlazor.Severity.Success);
+
+        Navigation.NavigateTo("/changes");
+    }
+}
