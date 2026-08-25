@@ -255,6 +255,47 @@ public sealed class PowerShellGroupPolicyGateway : IGroupPolicyGateway
             cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<Models.WmiFilterDefinition>> GetWmiFiltersAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var json = await _runner.RunAsync(
+            "Get-WmiFilters.ps1",
+            new Dictionary<string, string?> { ["Domain"] = _options.Domain },
+            cancellationToken).ConfigureAwait(false);
+
+        foreach (var problem in WmiFilterMapper.ProblemsFromJson(json))
+        {
+            _logger.LogWarning("Reading WMI filters: {Problem}", problem);
+        }
+
+        return WmiFilterMapper.FromJson(json);
+    }
+
+    public async Task<string?> SetWmiFilterAsync(
+        Guid gpoId,
+        Guid? filterId,
+        CancellationToken cancellationToken = default)
+    {
+        // Changing a WMI filter changes where an already-linked GPO applies, which
+        // is as consequential as the link itself and just as invisible afterwards.
+        _logger.LogWarning(
+            "Setting the WMI filter on GPO {GpoId} to {Filter}",
+            gpoId,
+            filterId?.ToString() ?? "(none)");
+
+        var result = await RunWriteAsync<WmiFilterResultDto>(
+            "SetWmiFilter",
+            new Dictionary<string, string?>
+            {
+                ["GpoId"] = gpoId.ToString(),
+                ["FilterId"] = filterId?.ToString("B"),
+            },
+            "Setting the WMI filter",
+            cancellationToken).ConfigureAwait(false);
+
+        return NullIfBlank(result.FilterName);
+    }
+
     public async Task<PrincipalSearchResult> FindPrincipalsAsync(
         string term,
         CancellationToken cancellationToken = default)

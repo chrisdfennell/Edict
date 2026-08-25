@@ -1,0 +1,184 @@
+@using Edict.GroupPolicy
+@using Edict.GroupPolicy.Models
+@inject IGroupPolicyGateway Gateway
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">WMI filter for @GpoName</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+            A WMI filter narrows where this GPO applies. Every machine it reaches runs the
+            query, and the GPO applies only where the query returns something.
+        </MudText>
+
+        @if (_loading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+        }
+        else if (_error is null && _filters.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+                No WMI filters are defined in this domain. Edict assigns filters but does not
+                write them — create one in GPMC under <em>WMI Filters</em> and it will appear
+                here.
+            </MudAlert>
+        }
+
+        <div style="max-height: 22rem; overflow-y: auto;">
+            <MudRadioGroup T="Guid?" @bind-Value="_selected">
+                <MudRadio T="Guid?" Value="@((Guid?)null)" Color="Color.Primary" Dense="true">
+                    <MudText Typo="Typo.body2"><strong>None</strong></MudText>
+                    <MudText Typo="Typo.caption" Class="edict-detail-label d-block">
+                        The GPO applies everywhere it is linked, subject to security filtering.
+                    </MudText>
+                </MudRadio>
+
+                @foreach (var filter in _filters)
+                {
+                    <MudRadio T="Guid?" Value="@((Guid?)filter.Id)" Color="Color.Primary"
+                              Dense="true" Class="mt-2">
+                        <MudText Typo="Typo.body2"><strong>@filter.Name</strong></MudText>
+
+                        @if (filter.Description is { } description)
+                        {
+                            <MudText Typo="Typo.caption" Class="edict-detail-label d-block">
+                                @description
+                            </MudText>
+                        }
+
+                        @* The query is the filter. GPMC buries it behind two more
+                           clicks; there is no reason not to show it here. *@
+                        @if (filter.Queries.Count > 0)
+                        {
+                            @foreach (var query in filter.Queries)
+                            {
+                                <MudText Typo="Typo.caption" Class="d-block mt-1">
+                                    <code>@query.Query</code>
+                                    <span class="edict-detail-label"> in @query.Namespace</span>
+                                </MudText>
+                            }
+                        }
+                        else if (filter.RawQuery is { } raw)
+                        {
+                            <MudText Typo="Typo.caption" Class="d-block mt-1 edict-detail-label">
+                                The query could not be read from the directory:
+                                <code>@raw</code>
+                            </MudText>
+                        }
+                    </MudRadio>
+                }
+            </MudRadioGroup>
+        </div>
+
+        @if (_selected != _current)
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                @if (_selected is null)
+                {
+                    <text>
+                        Removing the filter widens where this GPO applies: every machine it is
+                        linked to will start applying it again.
+                    </text>
+                }
+                else
+                {
+                    <text>
+                        This narrows where the GPO applies. Machines that do not match the query
+                        will stop applying it at their next policy refresh, without any error.
+                    </text>
+                }
+            </MudAlert>
+        }
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                @_error
+            </MudAlert>
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())" Disabled="@_busy">Cancel</MudButton>
+        <MudButton Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || _loading || _selected == _current)"
+                   OnClick="ApplyAsync">
+            @(_selected is null ? "Remove the filter" : "Use this filter")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter] public Guid GpoId { get; set; }
+    [Parameter] public string GpoName { get; set; } = string.Empty;
+
+    /// <summary>The filter's name as the inventory reports it, or null for none.</summary>
+    [Parameter] public string? CurrentFilterName { get; set; }
+
+    private IReadOnlyList<WmiFilterDefinition> _filters = [];
+    private Guid? _selected;
+    private Guid? _current;
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _filters = await Gateway.GetWmiFiltersAsync();
+
+            // The inventory records the filter's name, not its identifier, so which
+            // one is currently assigned is matched by name. A domain with two
+            // filters of the same name would be ambiguous here — and ambiguous in
+            // GPMC too, which is why the name is unique in practice.
+            _current = _filters
+                .FirstOrDefault(f => f.Name.Equals(CurrentFilterName, StringComparison.OrdinalIgnoreCase))
+                ?.Id;
+
+            _selected = _current;
+        }
+        catch (GroupPolicyException ex)
+        {
+            _error = ex.Remedy is { } remedy ? $"{ex.Message} {remedy}" : ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ApplyAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var name = await Gateway.SetWmiFilterAsync(GpoId, _selected);
+            Dialog.Close(DialogResult.Ok(name));
+        }
+        catch (GroupPolicyException ex)
+        {
+            _error = ex.Remedy is { } remedy ? $"{ex.Message} {remedy}" : ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

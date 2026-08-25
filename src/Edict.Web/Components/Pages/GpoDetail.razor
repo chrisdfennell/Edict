@@ -87,11 +87,6 @@ else
                                Value="@FormatVersion(_gpo.Computer)" />
                         <Field Label="User version"
                                Value="@FormatVersion(_gpo.User)" />
-                        <Field Label="WMI filter" Value="@(_gpo.WmiFilter?.Name ?? "None")" />
-                        @if (_gpo.WmiFilter?.Description is { } wmiDescription)
-                        {
-                            <Field Label="Filter description" Value="@wmiDescription" />
-                        }
                     </tbody>
                 </MudSimpleTable>
             </MudPaper>
@@ -375,6 +370,52 @@ else
 
         <MudItem xs="12" md="6">
             <MudPaper Class="pa-4" Elevation="1">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+                    <MudText Typo="Typo.subtitle1">WMI filter</MudText>
+                    <MudSpacer />
+                    <MudButton StartIcon="@Icons.Material.Filled.FilterAlt"
+                               Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Size="Size.Small"
+                               Disabled="@_wmiBusy"
+                               OnClick="ChangeWmiFilterAsync">
+                        Change
+                    </MudButton>
+                </MudStack>
+
+                @if (_wmiBusy)
+                {
+                    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+                }
+
+                @if (_gpo.WmiFilter is { } wmiFilter)
+                {
+                    <MudText Typo="Typo.body2"><strong>@wmiFilter.Name</strong></MudText>
+
+                    @if (wmiFilter.Description is { } wmiDescription)
+                    {
+                        <MudText Typo="Typo.caption" Class="edict-detail-label d-block">
+                            @wmiDescription
+                        </MudText>
+                    }
+
+                    <MudText Typo="Typo.caption" Class="edict-detail-label d-block mt-2">
+                        This GPO applies only where the filter's query matches. A machine that
+                        does not match skips it silently — no error, nothing in the event log.
+                    </MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="edict-detail-label">
+                        None. This GPO applies everywhere it is linked, subject to security
+                        filtering.
+                    </MudText>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4" Elevation="1">
                 <MudText Typo="Typo.subtitle1" Class="mb-3">All permissions</MudText>
 
                 @if (_gpo.Permissions.Count == 0)
@@ -422,6 +463,7 @@ else
 
     private bool _linkBusy;
     private bool _filterBusy;
+    private bool _wmiBusy;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -471,6 +513,50 @@ else
 
         Session.SetTarget(EditTarget.Existing(gpo.Id, gpo.DisplayName));
         Navigation.NavigateTo("/catalog");
+    }
+
+    // --- WMI filter ---------------------------------------------------------
+
+    private async Task ChangeWmiFilterAsync()
+    {
+        if (_gpo is not { } gpo)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<WmiFilterDialog>
+        {
+            { x => x.GpoId, gpo.Id },
+            { x => x.GpoName, gpo.DisplayName },
+            { x => x.CurrentFilterName, gpo.WmiFilter?.Name },
+        };
+
+        var dialog = await Dialogs.ShowAsync<WmiFilterDialog>("WMI filter", parameters);
+        var result = await dialog.Result;
+
+        if (result is not { Canceled: false })
+        {
+            return;
+        }
+
+        var applied = result.Data as string;
+
+        Snackbar.Add(
+            applied is null
+                ? $"{gpo.DisplayName} no longer has a WMI filter."
+                : $"{gpo.DisplayName} now uses the '{applied}' filter.",
+            MudBlazor.Severity.Success);
+
+        _wmiBusy = true;
+
+        try
+        {
+            await ReloadAsync();
+        }
+        finally
+        {
+            _wmiBusy = false;
+        }
     }
 
     // --- Security filtering -------------------------------------------------

@@ -630,3 +630,52 @@ A trustee type has to be told to `Set-GPPermission` and the inventory does not
 record one. Removal guesses from the name: trailing `$` means a computer account,
 everything else in security filtering is in practice a group. A wrong guess fails
 at the cmdlet rather than granting something unintended.
+
+## D28 — WMI filters are assigned, not authored, and there is no cmdlet for it
+
+Edict assigns an existing WMI filter to a GPO and clears one. It does not create,
+edit or delete filters. Writing a WQL query that silently matches nothing is its
+own class of mistake, GPMC's editor is adequate for the handful of times one gets
+written, and assignment is what the build order asked for.
+
+Two things about this are unlike everything else in the gateway.
+
+**Reading the filters needs the directory, not the module.** The GroupPolicy
+module can only tell you which filter a GPO already uses; it cannot enumerate
+them. They are `msWMI-Som` objects under `CN=SOM,CN=WMIPolicy,CN=System`, so
+`Get-WmiFilters.ps1` reads them with ADSI, the way `Get-ScopesOfManagement.ps1`
+already does for containers. A domain where no filter was ever created has no
+container at all; that is reported as a note, not an error.
+
+**Writing needs the object model, not a cmdlet.** There is no `Set-GPWmiFilter`.
+The filter is a settable property on `Microsoft.GroupPolicy.Gpo`, and the only way
+to obtain something to put in it is `GPDomain.GetWmiFilter`, which is addressed by
+a path string rather than a GUID:
+
+```
+MSFT_SomFilter.Domain="contoso.com",ID="{GUID}"
+```
+
+**That path spelling is the one thing here taken from documentation rather than
+observed**, which is exactly the shape of the four assumptions that have already
+been wrong (see the working brief). So the script fails loudly with the attempted
+path in the failure detail rather than leaving a GPO quietly unfiltered, and
+`verify` assigns and clears a real filter on the throwaway GPO to settle it. A
+silently unassigned filter would leave a GPO applying to machines it was meant to
+skip — the failure mode this project exists to prevent.
+
+The query lives in `msWMI-Parm2` as a length-prefixed composite:
+
+```
+1;3;10;49;WQL;root\CIMv2;SELECT * FROM Win32_OperatingSystem WHERE ...;
+```
+
+`WmiFilterMapper` finds the `WQL` markers rather than trusting the counts. With a
+single query — nearly every filter in practice — everything after the namespace is
+rejoined, so a semicolon inside a string literal survives. With several there is
+no way to tell such a semicolon from a separator, so each query is taken as one
+field. That is a display concern only: the raw value is kept alongside, the filter
+is still assignable, and nothing parsed here is ever written back.
+
+Showing the query beside the filter's name is the point of the screen. GPMC puts
+it two clicks away, which is why nobody checks it before assigning.

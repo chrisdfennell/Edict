@@ -353,6 +353,66 @@ public sealed class FakeGroupPolicyGateway : IGroupPolicyGateway, IDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>WMI filters the fake domain defines, and which GPO uses which.</summary>
+    private readonly List<WmiFilterDefinition> _wmiFilters = [];
+    private readonly Dictionary<Guid, Guid> _assignedFilters = [];
+
+    public WmiFilterDefinition AddWmiFilter(string name, string query = "SELECT * FROM Win32_OperatingSystem")
+    {
+        var filter = new WmiFilterDefinition(
+            Guid.NewGuid(),
+            name,
+            $"{name} description",
+            [new WmiFilterQuery("root\\CIMv2", query)],
+            $"1;3;10;{query.Length};WQL;root\\CIMv2;{query};",
+            "fake",
+            $"CN={{{Guid.NewGuid()}}},CN=SOM,CN=WMIPolicy,CN=System,DC=contoso,DC=com",
+            null);
+
+        _wmiFilters.Add(filter);
+        return filter;
+    }
+
+    /// <summary>The filter currently assigned to a GPO, if any.</summary>
+    public Guid? FilterOn(Guid gpoId) =>
+        _assignedFilters.TryGetValue(gpoId, out var id) ? id : null;
+
+    public Task<IReadOnlyList<WmiFilterDefinition>> GetWmiFiltersAsync(
+        CancellationToken cancellationToken = default)
+    {
+        Calls.Add("GetWmiFilters");
+        return Task.FromResult<IReadOnlyList<WmiFilterDefinition>>([.. _wmiFilters]);
+    }
+
+    public Task<string?> SetWmiFilterAsync(
+        Guid gpoId,
+        Guid? filterId,
+        CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"SetWmiFilter({gpoId}, {filterId?.ToString() ?? "none"})");
+
+        if (!_gpos.ContainsKey(gpoId))
+        {
+            throw new GroupPolicyException(
+                GroupPolicyErrorCategory.Unknown, $"There is no GPO with ID {gpoId}.");
+        }
+
+        if (filterId is null)
+        {
+            _assignedFilters.Remove(gpoId);
+            return Task.FromResult<string?>(null);
+        }
+
+        // Assigning a filter the domain does not define fails rather than leaving a
+        // dangling reference, which is what a GPO with a broken filter would be.
+        var filter = _wmiFilters.FirstOrDefault(f => f.Id == filterId)
+            ?? throw new GroupPolicyException(
+                GroupPolicyErrorCategory.Unknown, $"There is no WMI filter with ID {filterId}.");
+
+        _assignedFilters[gpoId] = filter.Id;
+        return Task.FromResult<string?>(filter.Name);
+    }
+
     /// <summary>
     /// Permissions per GPO, keyed by trustee name. Modelled as one level per
     /// trustee rather than a set of rights, because that is what Set-GPPermission

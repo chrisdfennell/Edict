@@ -88,6 +88,7 @@ public sealed class WritePathVerifier
             await RecognisesANoOp(pending.GpoId, name, cancellationToken);
             await FindsPrincipals(cancellationToken);
             await ChangesSecurityFiltering(pending.GpoId, cancellationToken);
+            await AssignsAWmiFilter(pending.GpoId, cancellationToken);
         }
         catch (GroupPolicyException ex)
         {
@@ -391,6 +392,57 @@ public sealed class WritePathVerifier
         await _gateway.SetGpoPermissionAsync(
             gpoId, trustee, GroupPolicy.Models.TrusteeType.Group,
             GpoPermissionLevel.Apply, cancellationToken);
+    }
+
+    /// <summary>
+    /// Assigns and clears a WMI filter on the throwaway GPO.
+    /// </summary>
+    /// <remarks>
+    /// The GroupPolicy module has no cmdlet for this. It has to go through
+    /// GPDomain.GetWmiFilter, which is addressed by a path string rather than a
+    /// GUID, and the exact spelling of that path is the part that cannot be
+    /// verified without a domain. If this check fails, the path is wrong — the
+    /// failure detail carries the one that was attempted.
+    ///
+    /// Skipped when the domain defines no filters. There is nothing to assign, and
+    /// Edict does not create them.
+    /// </remarks>
+    private async Task AssignsAWmiFilter(Guid gpoId, CancellationToken cancellationToken)
+    {
+        var filters = await _gateway.GetWmiFiltersAsync(cancellationToken);
+
+        Record(
+            "reads the WMI filters defined in the domain",
+            true,
+            filters.Count == 0
+                ? "none defined"
+                : string.Join(", ", filters.Select(f => $"{f.Name} ({f.Queries.Count} quer(ies))")));
+
+        if (filters.Count == 0)
+        {
+            Record(
+                "assigns a WMI filter",
+                true,
+                "skipped: this domain defines no WMI filters, and Edict does not create them");
+
+            return;
+        }
+
+        var filter = filters[0];
+
+        var assigned = await _gateway.SetWmiFilterAsync(gpoId, filter.Id, cancellationToken);
+
+        Record(
+            "assigns a WMI filter to a GPO",
+            string.Equals(assigned, filter.Name, StringComparison.Ordinal),
+            $"asked for '{filter.Name}', the domain reports '{assigned ?? "(none)"}'");
+
+        var cleared = await _gateway.SetWmiFilterAsync(gpoId, null, cancellationToken);
+
+        Record(
+            "clears a WMI filter from a GPO",
+            cleared is null,
+            cleared is null ? "none, as asked" : $"still reports '{cleared}'");
     }
 
     private void Record(string name, bool passed, string detail) =>

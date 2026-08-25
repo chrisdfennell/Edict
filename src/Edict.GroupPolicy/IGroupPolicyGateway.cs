@@ -93,6 +93,31 @@ public interface IGroupPolicyGateway
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Every WMI filter defined in the domain, whether or not any GPO uses it.
+    /// </summary>
+    /// <remarks>
+    /// Edict assigns existing filters; it does not author them. Writing a WQL query
+    /// that silently matches nothing is its own class of mistake, and GPMC's editor
+    /// is adequate for the rare occasions one is created.
+    /// </remarks>
+    Task<IReadOnlyList<Models.WmiFilterDefinition>> GetWmiFiltersAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Assigns a WMI filter to a GPO, or clears it when <paramref name="filterId"/>
+    /// is null. Returns the filter's name as read back, or null for none.
+    /// </summary>
+    /// <remarks>
+    /// A WMI filter narrows where an already-linked GPO applies, so this changes
+    /// what the GPO does without touching its settings. Like a link and like
+    /// security filtering it is outside the backup-and-import path (D25).
+    /// </remarks>
+    Task<string?> SetWmiFilterAsync(
+        Guid gpoId,
+        Guid? filterId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Finds users, groups and computers by name, for choosing who a GPO applies to.
     /// </summary>
     Task<PrincipalSearchResult> FindPrincipalsAsync(

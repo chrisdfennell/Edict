@@ -269,6 +269,59 @@ try {
             }
         }
 
+        'SetWmiFilter' {
+            # There is no cmdlet for this. The GroupPolicy module exposes the WMI
+            # filter as a settable property on the Gpo object, and the only way to
+            # get a WmiFilter object to put in it is GPDomain.GetWmiFilter, which
+            # takes a path rather than a GUID.
+            #
+            # If the path spelling is wrong this fails loudly with the path in the
+            # detail, which is the point: a silently unassigned filter would leave a
+            # GPO applying to machines it was meant to skip.
+            $gpDomain = New-Object Microsoft.GroupPolicy.GPDomain($Domain)
+            $gpo = $gpDomain.GetGpo([Guid]$GpoId)
+
+            if ([string]::IsNullOrWhiteSpace($FilterId)) {
+                $gpo.WmiFilter = $null
+            }
+            else {
+                $id = $FilterId.Trim()
+                if (-not $id.StartsWith('{')) { $id = '{' + $id + '}' }
+
+                $path = 'MSFT_SomFilter.Domain="' + $Domain + '",ID="' + $id + '"'
+
+                try {
+                    $filter = $gpDomain.GetWmiFilter($path)
+                }
+                catch {
+                    Out-Failure -Category 'UnexpectedOutput' `
+                        -Message "The WMI filter '$id' could not be retrieved from the domain." `
+                        -Detail "Path attempted: $path`n$($_ | Out-String)"
+                }
+
+                if ($null -eq $filter) {
+                    Out-Failure -Category 'UnexpectedOutput' `
+                        -Message "The WMI filter '$id' was not found in this domain." `
+                        -Detail "Path attempted: $path"
+                }
+
+                $gpo.WmiFilter = $filter
+            }
+
+            # Read it back from a fresh object. What the directory says now is the
+            # only answer worth returning.
+            $confirmed = Get-GPO -Guid ([Guid]$GpoId) -Domain $Domain
+
+            Out-Envelope @{
+                ok   = $true
+                data = @{
+                    gpoId       = $GpoId
+                    filterName  = $(if ($confirmed.WmiFilter) { [string]$confirmed.WmiFilter.Name } else { $null })
+                    filterQuery = $(if ($confirmed.WmiFilter) { [string]$confirmed.WmiFilter.Description } else { $null })
+                }
+            }
+        }
+
         'Delete' {
             Remove-GPO -Guid ([Guid]$GpoId) -Domain $Domain | Out-Null
             Out-Envelope @{ ok = $true; data = @{ deleted = $true } }

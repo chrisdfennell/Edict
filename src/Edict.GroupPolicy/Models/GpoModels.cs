@@ -20,6 +20,26 @@ public enum SomType
 }
 
 /// <summary>A permission a trustee holds on a GPO.</summary>
+/// <summary>One WQL query out of a WMI filter, with the namespace it runs in.</summary>
+public sealed record WmiFilterQuery(string Namespace, string Query);
+
+/// <summary>
+/// A WMI filter as defined in the domain, rather than as referenced by a GPO.
+/// </summary>
+/// <param name="RawQuery">
+/// The unparsed msWMI-Parm2 value, kept so a filter whose queries we could not
+/// pull apart can still be shown and assigned.
+/// </param>
+public sealed record WmiFilterDefinition(
+    Guid Id,
+    string Name,
+    string? Description,
+    IReadOnlyList<WmiFilterQuery> Queries,
+    string? RawQuery,
+    string? Author,
+    string DistinguishedName,
+    DateTimeOffset? ChangedAt);
+
 /// <summary>What kind of directory object a trustee is.</summary>
 /// <remarks>
 /// Set-GPPermission needs this told to it — it does not work it out from the name

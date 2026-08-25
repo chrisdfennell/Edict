@@ -107,6 +107,31 @@ internal sealed class ScopesData
     [JsonPropertyName("problems")] public List<string> Problems { get; set; } = [];
 }
 
+internal sealed class WmiFilterDto
+{
+    [JsonPropertyName("id")] public string? Id { get; set; }
+    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("description")] public string? Description { get; set; }
+    [JsonPropertyName("rawQuery")] public string? RawQuery { get; set; }
+    [JsonPropertyName("author")] public string? Author { get; set; }
+    [JsonPropertyName("distinguishedName")] public string? DistinguishedName { get; set; }
+    [JsonPropertyName("changedAt")] public string? ChangedAt { get; set; }
+}
+
+internal sealed class WmiFiltersData
+{
+    [JsonPropertyName("domain")] public string? Domain { get; set; }
+    [JsonPropertyName("filters")] public List<WmiFilterDto> Filters { get; set; } = [];
+    [JsonPropertyName("problems")] public List<string> Problems { get; set; } = [];
+}
+
+internal sealed class WmiFilterResultDto
+{
+    [JsonPropertyName("gpoId")] public string? GpoId { get; set; }
+    [JsonPropertyName("filterName")] public string? FilterName { get; set; }
+    [JsonPropertyName("filterQuery")] public string? FilterQuery { get; set; }
+}
+
 internal sealed class PrincipalDto
 {
     [JsonPropertyName("name")] public string? Name { get; set; }

@@ -412,6 +412,13 @@ public sealed class GpoWriteServiceTests : IDisposable
             Guid gpoId, string targetDistinguishedName,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
+        public Task<IReadOnlyList<Models.WmiFilterDefinition>> GetWmiFiltersAsync(
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<string?> SetWmiFilterAsync(
+            Guid gpoId, Guid? filterId,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<PrincipalSearchResult> FindPrincipalsAsync(
             string term, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
