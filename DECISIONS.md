@@ -882,3 +882,41 @@ The analysis itself lives in `Edict.Policy` as pure computation over snapshots, 
 it is tested without a domain; the web layer only gathers and caches. That split
 is why the awkward cases above have tests at all — there is no test project for
 the web layer.
+
+## D34 — Security settings are read, not written, and the format came from a real file
+
+`GptTmpl.inf` can now be read and written by `SecurityTemplateFile`, and a GPO's
+security settings are shown on its page. **Edict still does not change them.**
+
+The format was taken from a real domain-authored file — the Default Domain Policy
+as cached under `%SystemRoot%\System32\GroupPolicy\DataStore` on a domain member —
+and the reader round-trips it byte for byte. Three details would have been guessed
+wrong:
+
+- it is **UTF-16 little-endian with a byte order mark**, which is what
+  `[Unicode] Unicode=yes` at the top is declaring;
+- lines end **CRLF**, and the file ends with one;
+- **spacing is not uniform**: `Name = Value` in most sections, `Path=4,1` under
+  `[Registry Values]`.
+
+Because of the last one, every line is kept exactly as read and an unmodified
+template is written back unchanged. Canonicalising the spacing would rewrite lines
+Edict was never asked to touch — the same discipline as `RegistryPolFile`.
+
+**Why reading first, and why writing is not done yet.** An import copies only what
+`Backup.xml` declares (D22), so writing security settings means adding a
+`GroupPolicyExtension` block for the Security CSE
+(`{827D319E-6EAC-11D2-A4EA-00C04F79F83A}`) to the manifest. D20 says never author
+`Backup.xml` — seed it from a real backup. Edict's seed is a backup of the *target*
+GPO, so a target with no security settings has no such block, and adding one means
+authoring a structure that has never been captured and read here. That is exactly
+how the earlier wrong assumptions happened.
+
+**What is needed to go further:** a captured backup of a GPO that has security
+settings, so the real Security extension block in its `Backup.xml` can be read.
+`tools\Capture-BackupFixture.ps1` against a throwaway GPO with, say, a minimum
+password length set would provide it.
+
+Until then the honest position is the one now implemented: show what is there, say
+plainly that Edict does not manage it, and leave it untouched — which an
+Administrative-Templates-only import already does.

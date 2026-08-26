@@ -228,6 +228,53 @@ else
             </MudPaper>
         </MudItem>
 
+        @* Security settings are read but never written. A GPO carrying them must
+           say so, or a write that leaves them untouched looks like one that lost
+           them. *@
+        @if (_settings?.Security is { IsEmpty: false } security)
+        {
+            <MudItem xs="12">
+                <MudPaper Class="pa-4" Elevation="1">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+                        <MudText Typo="Typo.subtitle1">Security settings</MudText>
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Default">
+                            read only
+                        </MudChip>
+                    </MudStack>
+
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+                        This GPO also configures security settings — password policy, user
+                        rights and the like. Edict shows them but does not change them, and
+                        leaves them exactly as they are when it writes Administrative
+                        Templates. Use GPMC to edit them.
+                    </MudAlert>
+
+                    @foreach (var section in security.Sections.Where(s => IsInteresting(s.Name)))
+                    {
+                        <MudText Typo="Typo.subtitle2" Class="mt-3">@section.Name</MudText>
+
+                        <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                            <tbody>
+                                @foreach (var entry in section.Entries)
+                                {
+                                    <tr>
+                                        <td style="width: 45%;">
+                                            <MudText Typo="Typo.body2">@entry.Name</MudText>
+                                        </td>
+                                        <td>
+                                            <MudText Typo="Typo.body2" Class="edict-detail-label">
+                                                @entry.Value
+                                            </MudText>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    }
+                </MudPaper>
+            </MudItem>
+        }
+
         <MudItem xs="12">
             <MudPaper Class="pa-4" Elevation="1">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
@@ -522,6 +569,14 @@ else
         Session.SetTarget(EditTarget.Existing(gpo.Id, gpo.DisplayName));
         Navigation.NavigateTo("/catalog");
     }
+
+    /// <summary>
+    /// Whether a security template section is worth showing. Unicode and Version
+    /// are file headers, not policy.
+    /// </summary>
+    private static bool IsInteresting(string section) =>
+        !string.Equals(section, "Unicode", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(section, "Version", StringComparison.OrdinalIgnoreCase);
 
     // --- Restore ------------------------------------------------------------
 

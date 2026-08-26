@@ -6,15 +6,21 @@ using Microsoft.Extensions.Options;
 
 namespace Edict.Web.Services;
 
+/// <param name="Security">
+/// The GPO's security settings, which Edict reads but does not write. Surfaced so
+/// a GPO carrying them says so rather than looking like it holds only the
+/// Administrative Templates Edict manages.
+/// </param>
 public sealed record GpoSettings(
     IReadOnlyList<ResolvedSetting> Machine,
     IReadOnlyList<ResolvedSetting> User,
     IReadOnlyList<RegistryPolEntry> Unrecognised,
-    bool CatalogAvailable)
+    bool CatalogAvailable,
+    SecurityTemplate Security)
 {
     public int Count => Machine.Count + User.Count;
 
-    public bool IsEmpty => Count == 0 && Unrecognised.Count == 0;
+    public bool IsEmpty => Count == 0 && Unrecognised.Count == 0 && Security.IsEmpty;
 }
 
 /// <summary>
@@ -81,12 +87,13 @@ public sealed class GpoSettingsReader
 
             var machineEntries = folder.ReadRegistry(PolicyHive.Machine);
             var userEntries = folder.ReadRegistry(PolicyHive.User);
+            var security = folder.ReadSecurityTemplate();
 
             if (definitions.Count == 0)
             {
                 // Without definitions nothing can be named, so the raw values are all
                 // there is to show. Saying so beats showing an empty page.
-                return new GpoSettings([], [], [.. machineEntries, .. userEntries], false);
+                return new GpoSettings([], [], [.. machineEntries, .. userEntries], false, security);
             }
 
             var machine = PolicyResolver.Resolve(definitions, machineEntries, PolicyHive.Machine);
@@ -96,7 +103,8 @@ public sealed class GpoSettingsReader
                 machine.Settings,
                 user.Settings,
                 [.. machine.Unrecognised, .. user.Unrecognised],
-                true);
+                true,
+                security);
         }
         finally
         {

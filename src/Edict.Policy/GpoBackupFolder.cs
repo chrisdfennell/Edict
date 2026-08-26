@@ -64,6 +64,28 @@ public sealed partial class GpoBackupFolder
     public bool HasRegistryPol(PolicyHive hive) => File.Exists(RegistryPolPath(hive));
 
     /// <summary>
+    /// Where security settings live inside a backup. Machine only: there is no user
+    /// equivalent.
+    /// </summary>
+    public string SecurityTemplatePath =>
+        Path.Combine(SysvolPath, "Machine", "Microsoft", "Windows NT", "SecEdit", "GptTmpl.inf");
+
+    public bool HasSecurityTemplate => File.Exists(SecurityTemplatePath);
+
+    /// <summary>
+    /// Reads the GPO's security settings, or an empty template when it has none.
+    /// </summary>
+    /// <remarks>
+    /// Edict reads these but does not write them. An import declares only
+    /// registry.pol (D22), so a GPO's security settings survive a write untouched —
+    /// and showing them is how the operator knows they are there.
+    /// </remarks>
+    public SecurityTemplate ReadSecurityTemplate() =>
+        HasSecurityTemplate
+            ? SecurityTemplateFile.Parse(File.ReadAllBytes(SecurityTemplatePath))
+            : SecurityTemplate.Empty;
+
+    /// <summary>
     /// Opens the single backup inside <paramref name="rootPath"/>. A root holding
     /// more than one backup is ambiguous and is rejected rather than guessed at.
     /// </summary>
