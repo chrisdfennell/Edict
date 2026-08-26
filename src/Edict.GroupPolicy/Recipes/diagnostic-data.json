@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "diagnostic-data",
+  "name": "Limit diagnostic data",
+  "description": "Sets how much telemetry Windows sends to Microsoft. Note that 'off' is only honoured on Enterprise, Education and IoT editions — on Pro it silently behaves as 'required', which is why the default here is the level that actually applies.",
+  "parameters": [
+    {
+      "name": "Level",
+      "label": "Diagnostic data level",
+      "help": "The option's position in the list: 0 = off (Enterprise and Education only), 1 = required, 2 = optional.",
+      "type": "Choice",
+      "default": "1",
+      "choices": [
+        "0",
+        "1",
+        "2"
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "policyId": "Microsoft.Policies.DataCollection:AllowTelemetry",
+      "policyName": "Allow Diagnostic Data",
+      "state": "Enabled",
+      "hive": "Machine",
+      "elementValues": {
+        "AllowTelemetry": "{{Level}}"
+      }
+    }
+  ]
+}

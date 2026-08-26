@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using Edict.Policy;
 using LibGit2Sharp;
@@ -25,6 +26,17 @@ public sealed class RecipeStoreOptions
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
         "Edict",
         "recipes");
+
+    /// <summary>
+    /// Whether the recipes that ship with Edict are written into the repository
+    /// when it is first created. Set false for a machine that wants only its own.
+    /// </summary>
+    /// <remarks>
+    /// This only ever applies at creation. Nothing re-seeds a repository that
+    /// already exists, so a shipped recipe that has been edited or deleted stays
+    /// that way.
+    /// </remarks>
+    public bool SeedShippedRecipes { get; set; } = true;
 }
 
 /// <param name="Warnings">Non-fatal notes from parsing, such as an unused parameter.</param>
@@ -273,12 +285,81 @@ public sealed class RecipeStore : IRecipeStore
                 Applying a recipe does not write to the domain by itself: it stages
                 settings into a change set, which is then previewed and applied like
                 any other change, with the usual backup taken first.
+
+                The recipes present when this repository was created shipped with
+                Edict. They are yours now: edit or delete them freely, and nothing
+                will put them back.
                 """,
                 new UTF8Encoding(false));
+
+            if (_options.SeedShippedRecipes)
+            {
+                Seed(path);
+            }
 
             _logger.LogInformation("Created the recipe repository at {Path}", path);
         }
 
         return path;
+    }
+
+    /// <summary>
+    /// Writes the recipes that ship with Edict into a repository that has just been
+    /// created.
+    /// </summary>
+    /// <remarks>
+    /// Only on creation, never afterwards. Seeding on every start would resurrect a
+    /// recipe the operator had deliberately deleted, and would overwrite one they
+    /// had edited — a template being quietly reverted is exactly the kind of
+    /// surprise this project exists to avoid.
+    ///
+    /// A shipped recipe that will not parse is skipped and logged rather than
+    /// written. Tests keep that from happening, but a broken file in the repository
+    /// would show up in the operator's list as their problem.
+    /// </remarks>
+    private void Seed(string path)
+    {
+        foreach (var (name, json) in ShippedRecipes())
+        {
+            var parsed = RecipeFile.Parse(json);
+
+            if (parsed is not { IsValid: true, Recipe: { } recipe })
+            {
+                _logger.LogError(
+                    "The recipe shipped as '{Name}' could not be parsed and was not installed: {Problems}",
+                    name,
+                    string.Join("; ", parsed.Problems));
+
+                continue;
+            }
+
+            File.WriteAllText(
+                Path.Combine(path, $"{recipe.Id}.json"),
+                RecipeFile.Write(recipe),
+                new UTF8Encoding(false));
+        }
+    }
+
+    /// <summary>The recipe JSON embedded in this assembly, keyed by resource name.</summary>
+    public static IEnumerable<(string Name, string Json)> ShippedRecipes()
+    {
+        var assembly = typeof(RecipeStore).Assembly;
+
+        foreach (var resource in assembly.GetManifestResourceNames()
+            .Where(n => n.StartsWith("Edict.GroupPolicy.Recipes.", StringComparison.Ordinal)
+                && n.EndsWith(".json", StringComparison.Ordinal))
+            .OrderBy(n => n, StringComparer.Ordinal))
+        {
+            using var stream = assembly.GetManifestResourceStream(resource);
+
+            if (stream is null)
+            {
+                continue;
+            }
+
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+
+            yield return (resource, reader.ReadToEnd());
+        }
     }
 }

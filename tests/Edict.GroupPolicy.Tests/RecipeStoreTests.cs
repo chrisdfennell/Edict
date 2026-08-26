@@ -19,7 +19,13 @@ public sealed class RecipeStoreTests : IDisposable
 
     public RecipeStoreTests() =>
         _store = new RecipeStore(
-            Options.Create(new RecipeStoreOptions { RepositoryPath = _repositoryPath }),
+            // Seeding off: these tests are about the store's behaviour, and the
+            // recipes that ship with Edict have their own tests.
+            Options.Create(new RecipeStoreOptions
+            {
+                RepositoryPath = _repositoryPath,
+                SeedShippedRecipes = false,
+            }),
             NullLogger<RecipeStore>.Instance,
             TimeProvider.System);
 

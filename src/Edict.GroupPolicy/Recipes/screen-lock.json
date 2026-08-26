@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "screen-lock",
+  "name": "Screen lock",
+  "description": "Turns the screen saver on, makes it require a password, and sets how long the machine may sit idle first. These are user settings, so link this where the users are, not where the computers are.",
+  "parameters": [
+    {
+      "name": "IdleSeconds",
+      "label": "Lock after this many seconds idle",
+      "help": "900 is fifteen minutes.",
+      "type": "Number",
+      "default": "900",
+      "minimum": 60,
+      "maximum": 7200
+    }
+  ],
+  "settings": [
+    {
+      "policyId": "Microsoft.Policies.ControlPanelDisplay:CPL_Personalization_EnableScreenSaver",
+      "policyName": "Enable screen saver",
+      "state": "Enabled",
+      "hive": "User"
+    },
+    {
+      "policyId": "Microsoft.Policies.ControlPanelDisplay:CPL_Personalization_ScreenSaverIsSecure",
+      "policyName": "Password protect the screen saver",
+      "state": "Enabled",
+      "hive": "User"
+    },
+    {
+      "policyId": "Microsoft.Policies.ControlPanelDisplay:CPL_Personalization_ScreenSaverTimeOut",
+      "policyName": "Screen saver timeout",
+      "state": "Enabled",
+      "hive": "User",
+      "elementValues": {
+        "ScreenSaverTimeOutFreqSpin": "{{IdleSeconds}}"
+      }
+    }
+  ]
+}

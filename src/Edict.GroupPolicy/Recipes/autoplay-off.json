@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "autoplay-off",
+  "name": "Turn off AutoPlay and AutoRun",
+  "description": "Stops Windows acting on removable media the moment it is plugged in. Three settings rather than one, because AutoPlay, AutoRun and non-volume devices are separately controlled and turning off only the first leaves the others working.",
+  "parameters": [
+    {
+      "name": "Drives",
+      "label": "Which drives AutoPlay is turned off for",
+      "help": "The option's position in the list: 0 = CD-ROM and removable media, 1 = all drives.",
+      "type": "Choice",
+      "default": "1",
+      "choices": [
+        "0",
+        "1"
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "policyId": "Microsoft.Policies.AutoPlay:Autorun",
+      "policyName": "Turn off Autoplay",
+      "state": "Enabled",
+      "hive": "Machine",
+      "elementValues": {
+        "Autorun_Box": "{{Drives}}"
+      }
+    },
+    {
+      "policyId": "Microsoft.Policies.AutoPlay:NoAutorun",
+      "policyName": "Set the default behavior for AutoRun",
+      "state": "Enabled",
+      "hive": "Machine",
+      "elementValues": {
+        "NoAutorun_Dropdown": "0"
+      }
+    },
+    {
+      "policyId": "Microsoft.Policies.AutoPlay:NoAutoplayfornonVolume",
+      "policyName": "Disallow Autoplay for non-volume devices",
+      "state": "Enabled",
+      "hive": "Machine"
+    }
+  ]
+}

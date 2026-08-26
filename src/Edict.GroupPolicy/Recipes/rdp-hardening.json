@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "rdp-hardening",
+  "name": "RDP hardening",
+  "description": "Requires Network Level Authentication, sets the connection encryption level, and stops clients saving passwords. Apply to machines that accept RDP; it does not turn RDP on or off.",
+  "parameters": [
+    {
+      "name": "EncryptionLevel",
+      "label": "Encryption level",
+      "help": "The option's position in the list: 0 = Low, 1 = Client Compatible, 2 = High. High refuses any client that cannot do 128-bit.",
+      "type": "Choice",
+      "default": "2",
+      "choices": [
+        "0",
+        "1",
+        "2"
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "policyId": "Microsoft.Policies.TerminalServer:TS_USER_AUTHENTICATION_POLICY",
+      "policyName": "Require user authentication for remote connections by using Network Level Authentication",
+      "state": "Enabled",
+      "hive": "Machine"
+    },
+    {
+      "policyId": "Microsoft.Policies.TerminalServer:TS_ENCRYPTION_POLICY",
+      "policyName": "Set client connection encryption level",
+      "state": "Enabled",
+      "hive": "Machine",
+      "elementValues": {
+        "TS_ENCRYPTION_LEVEL": "{{EncryptionLevel}}"
+      }
+    },
+    {
+      "policyId": "Microsoft.Policies.TerminalServer:TS_PASSWORD",
+      "policyName": "Always prompt for password upon connection",
+      "state": "Enabled",
+      "hive": "Machine"
+    },
+    {
+      "policyId": "Microsoft.Policies.TerminalServer:TS_CLIENT_DISABLE_PASSWORD_SAVING_2",
+      "policyName": "Do not allow passwords to be saved",
+      "state": "Enabled",
+      "hive": "Machine"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "turn-off-llmnr",
+  "name": "Turn off LLMNR",
+  "description": "Disables multicast name resolution (LLMNR), the fallback Windows uses when DNS cannot resolve a name. It is trivially spoofed on a local network to capture credentials, and almost nothing legitimate needs it once DNS is working. Buried in GPMC under Network > DNS Client.",
+  "parameters": [],
+  "settings": [
+    {
+      "policyId": "Microsoft.Policies.DNSClient:Turn_Off_Multicast",
+      "policyName": "Turn off multicast name resolution",
+      "state": "Enabled",
+      "hive": "Machine"
+    }
+  ]
+}

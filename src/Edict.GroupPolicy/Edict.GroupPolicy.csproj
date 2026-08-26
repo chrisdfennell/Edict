@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="PowerShell\Scripts\*.ps1" />
+    <EmbeddedResource Include="Recipes\*.json" />
   </ItemGroup>
 
   <ItemGroup>

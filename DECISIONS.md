@@ -725,3 +725,45 @@ Decisions inside the format:
 
 Recipes describe Administrative Templates only, so the brief's "map department
 drives" example is still out of reach — that needs Group Policy Preferences.
+
+## D30 — Six recipes ship with Edict, seeded once, and an enum value is an index
+
+Edict ships six recipes as embedded resources, written into the recipe repository
+the first time it is created: turn off LLMNR, RDP hardening, screen lock, turn off
+AutoPlay and AutoRun, PowerShell script block logging, and limit diagnostic data.
+
+**Seeded only at creation, never again.** Re-seeding on start would resurrect a
+recipe the operator had deliberately deleted and overwrite one they had edited. A
+template quietly reverting is exactly the kind of surprise this project exists to
+avoid. `Recipes:SeedShippedRecipes` turns it off entirely for a machine that wants
+only its own.
+
+**Every id, element and value came from a real ADMX store, not from memory.** They
+were found by loading `C:\Windows\PolicyDefinitions` with Edict's own parser, and
+then each recipe was bound with its declared defaults and emitted, so the actual
+registry values could be read back and checked:
+
+| Recipe | Emits |
+|---|---|
+| Turn off LLMNR | `EnableMulticast = 0` |
+| RDP hardening | `UserAuthentication = 1`, `MinEncryptionLevel = 3`, `fPromptForPassword = 1`, `DisablePasswordSaving = 1` |
+| Screen lock | `ScreenSaveActive = "1"`, `ScreenSaverIsSecure = "1"`, `ScreenSaveTimeOut = "900"` |
+| AutoPlay off | `NoDriveTypeAutoRun = 255`, `NoAutorun = 1`, `NoAutoplayfornonVolume = 1` |
+| Script block logging | `EnableScriptBlockLogging = 1`, `EnableScriptBlockInvocationLogging = 0` |
+| Diagnostic data | `AllowTelemetry = 1` |
+
+Unit tests keep a broken one from shipping — each must parse with no problems and
+no warnings, be named for its id, carry a description and help text for every
+parameter, and have a default that is legal. What they cannot check is that a
+policy id still exists, because that needs a real catalog; the recipe screen
+reports a missing policy and refuses to stage the recipe (D29).
+
+**An enum element's value is the option's index, not its registry value.** That is
+what `PolicyValueEmitter` expects, because ADML display names are localized and
+the underlying values are not unique. It makes a recipe referring to an enum
+fragile in one specific way: if Microsoft ever reorders the options in an ADMX
+file, the recipe silently means something else. Three of the six are affected —
+RDP's encryption level, AutoPlay's drive scope, and the diagnostic data level.
+Their help text spells out what each index means so a wrong one is at least
+visible, but this is a real weakness and worth revisiting if recipes get much use.
+Referring to options by their underlying value would need the emitter to change.

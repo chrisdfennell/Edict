@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "powershell-script-block-logging",
+  "name": "PowerShell script block logging",
+  "description": "Records the PowerShell that actually ran, after any obfuscation, to the Microsoft-Windows-PowerShell/Operational event log. The single most useful thing to have already switched on when investigating a compromised machine.",
+  "parameters": [
+    {
+      "name": "LogEveryInvocation",
+      "label": "Also log the start and stop of every command",
+      "help": "Off is the usual choice. On produces a very large volume of events and is rarely worth it without somewhere to ship them.",
+      "type": "Boolean",
+      "default": "false"
+    }
+  ],
+  "settings": [
+    {
+      "policyId": "Microsoft.Policies.PowerShell:EnableScriptBlockLogging",
+      "policyName": "Turn on PowerShell Script Block Logging",
+      "state": "Enabled",
+      "hive": "Machine",
+      "elementValues": {
+        "EnableScriptBlockInvocationLogging": "{{LogEveryInvocation}}"
+      }
+    }
+  ]
+}
