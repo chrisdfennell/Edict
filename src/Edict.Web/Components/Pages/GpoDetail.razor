@@ -26,6 +26,14 @@
                Href="@($"/history/{Id}")">
         History
     </MudButton>
+
+    <MudButton StartIcon="@Icons.Material.Filled.Restore"
+               Variant="Variant.Outlined"
+               Size="Size.Small"
+               Disabled="@(_gpo is null)"
+               OnClick="RestoreAsync">
+        Restore
+    </MudButton>
 </MudStack>
 
 <GatewayErrorPanel Error="@Store.Error" />
@@ -513,6 +521,48 @@ else
 
         Session.SetTarget(EditTarget.Existing(gpo.Id, gpo.DisplayName));
         Navigation.NavigateTo("/catalog");
+    }
+
+    // --- Restore ------------------------------------------------------------
+
+    /// <summary>
+    /// Puts this GPO's Administrative Template settings back to one of the backups
+    /// Edict took before an earlier change.
+    /// </summary>
+    /// <remarks>
+    /// The dialog previews the diff before anything is written, and the restore
+    /// itself takes a fresh backup first, so it is as undoable as any other change.
+    /// </remarks>
+    private async Task RestoreAsync()
+    {
+        if (_gpo is not { } gpo)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<RestoreDialog>
+        {
+            { x => x.GpoId, gpo.Id },
+            { x => x.GpoName, gpo.DisplayName },
+        };
+
+        var dialog = await Dialogs.ShowAsync<RestoreDialog>("Restore", parameters);
+        var result = await dialog.Result;
+
+        if (result is not { Canceled: false, Data: int changed })
+        {
+            return;
+        }
+
+        Snackbar.Add(
+            $"Restored {gpo.DisplayName}: {changed} change(s) applied.",
+            MudBlazor.Severity.Success);
+
+        await ReloadAsync();
+
+        // The settings panel is showing what the GPO held before the restore.
+        _settings = null;
+        _settingsError = null;
     }
 
     // --- WMI filter ---------------------------------------------------------

@@ -16,11 +16,16 @@ public sealed class GpoWriteServiceTests : IDisposable
     private readonly RecordingHistory _history = new();
     private readonly GpoWriteService _service;
 
+    private BackupCatalog Backups() => new(
+        Options.Create(new GpoWriteOptions { WorkingDirectory = _workingDirectory }),
+        NullLogger<BackupCatalog>.Instance);
+
     public GpoWriteServiceTests()
     {
         _service = new GpoWriteService(
             _domain,
             _history,
+            Backups(),
             Options.Create(new GpoWriteOptions { WorkingDirectory = _workingDirectory }),
             NullLogger<GpoWriteService>.Instance,
             TimeProvider.System);
@@ -336,6 +341,7 @@ public sealed class GpoWriteServiceTests : IDisposable
         var service = new GpoWriteService(
             failing,
             _history,
+            Backups(),
             Options.Create(new GpoWriteOptions { WorkingDirectory = _workingDirectory }),
             NullLogger<GpoWriteService>.Instance,
             TimeProvider.System);
@@ -359,6 +365,127 @@ public sealed class GpoWriteServiceTests : IDisposable
             return Task.FromResult<string?>("0000000");
         }
     }
+
+
+    // --- Restore --------------------------------------------------------------
+    //
+    // The mandatory pre-write backup is only a safety net if something can put it
+    // back. These prove the round trip against the fake domain, which replaces
+    // rather than merges on import exactly as the real one does (D2).
+
+    [Fact]
+    public async Task Every_write_leaves_a_restore_point()
+    {
+        var id = _domain.AddGpo("Target", machine: [Setting("A")]);
+
+        await _service.ApplyAsync(
+            await _service.PrepareAsync(id, "Target", Machine(Setting("A"), Setting("B", 2))));
+
+        var point = Assert.Single(await Backups().ForGpoAsync(id));
+
+        Assert.Equal(id, point.GpoId);
+        Assert.Equal("Target", point.GpoDisplayName);
+        Assert.Equal("before", point.Purpose);
+    }
+
+    [Fact]
+    public async Task Restore_points_are_newest_first_and_per_gpo()
+    {
+        var target = _domain.AddGpo("Target", machine: [Setting("A")]);
+        var other = _domain.AddGpo("Other", machine: [Setting("A")]);
+
+        await _service.ApplyAsync(await _service.PrepareAsync(target, "Target", Machine(Setting("A", 2))));
+        await _service.ApplyAsync(await _service.PrepareAsync(target, "Target", Machine(Setting("A", 3))));
+        await _service.ApplyAsync(await _service.PrepareAsync(other, "Other", Machine(Setting("A", 9))));
+
+        var points = await Backups().ForGpoAsync(target);
+
+        Assert.Equal(2, points.Count);
+        Assert.True(points[0].TakenAt >= points[1].TakenAt);
+        Assert.All(points, p => Assert.Equal(target, p.GpoId));
+    }
+
+    [Fact]
+    public async Task A_restore_puts_back_what_the_backup_held()
+    {
+        var id = _domain.AddGpo("Target", machine: [Setting("Wanted", 1)]);
+
+        // The mistake.
+        await _service.ApplyAsync(
+            await _service.PrepareAsync(id, "Target", Machine(Setting("Wanted", 99))));
+
+        Assert.Equal(99u, Value(id, "Wanted"));
+
+        var point = (await Backups().ForGpoAsync(id))[0];
+        var pending = await _service.PrepareRestoreAsync(point, "Target");
+
+        Assert.Equal(PolicyChangeKind.Changed, Assert.Single(pending.Changes).Kind);
+
+        await _service.ApplyAsync(pending);
+
+        Assert.Equal(1u, Value(id, "Wanted"));
+    }
+
+    [Fact]
+    public async Task A_restore_is_itself_undoable()
+    {
+        var id = _domain.AddGpo("Target", machine: [Setting("Wanted", 1)]);
+
+        await _service.ApplyAsync(
+            await _service.PrepareAsync(id, "Target", Machine(Setting("Wanted", 99))));
+
+        var before = await Backups().ForGpoAsync(id);
+        await _service.ApplyAsync(await _service.PrepareRestoreAsync(before[0], "Target"));
+
+        // Restoring takes its own backup first, so the state it replaced can be put
+        // back in turn. A restore chosen by mistake is not a dead end.
+        var after = await Backups().ForGpoAsync(id);
+        Assert.Equal(before.Count + 1, after.Count);
+
+        await _service.ApplyAsync(await _service.PrepareRestoreAsync(after[0], "Target"));
+
+        Assert.Equal(99u, Value(id, "Wanted"));
+    }
+
+    [Fact]
+    public async Task Restoring_leaves_settings_the_backup_never_had_alone()
+    {
+        // A GPO's user half is untouched by a machine-only backup, and the restore
+        // must not read that as "make it empty".
+        var id = _domain.AddGpo("Target", machine: [Setting("M")], user: [Setting("U")]);
+
+        await _service.ApplyAsync(
+            await _service.PrepareAsync(id, "Target", Machine(Setting("M", 5))));
+
+        var point = (await Backups().ForGpoAsync(id))[0];
+        await _service.ApplyAsync(await _service.PrepareRestoreAsync(point, "Target"));
+
+        Assert.Equal(["U"], _domain.SettingsOf(id, PolicyHive.User).Select(e => e.ValueName));
+    }
+
+    [Fact]
+    public async Task Restoring_from_a_backup_that_has_gone_says_so()
+    {
+        var id = _domain.AddGpo("Target", machine: [Setting("A")]);
+
+        await _service.ApplyAsync(
+            await _service.PrepareAsync(id, "Target", Machine(Setting("A", 2))));
+
+        var point = (await Backups().ForGpoAsync(id))[0];
+
+        Directory.Delete(point.Path, recursive: true);
+
+        // Better a clear failure than an import of nothing, which would empty the
+        // GPO while reporting success.
+        var ex = await Assert.ThrowsAsync<GroupPolicyException>(
+            () => _service.PrepareRestoreAsync(point, "Target"));
+
+        Assert.Contains("cannot be read", ex.Message);
+    }
+
+    private uint Value(Guid gpoId, string valueName) =>
+        BitConverter.ToUInt32(
+            _domain.SettingsOf(gpoId, PolicyHive.Machine).Single(e => e.ValueName == valueName).Data);
 
     private sealed class FailingBackupGateway : IGroupPolicyGateway
     {

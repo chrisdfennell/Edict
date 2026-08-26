@@ -807,3 +807,44 @@ hole open — a GPO that looks configured and is not.
 
 `Unstage`, `Contains` and `Get` keep their single-argument forms, meaning "any
 hive", and gained hive-aware overloads.
+
+## D32 — Restore is an ordinary write with the old backup as the desired state
+
+Every write already took a backup and D24 said the backup folder answers "put it
+back". Nothing acted on that: `Restore-GPO` appeared nowhere in the code, and the
+only mention of restoring was a sentence in an error message. Recovering meant
+finding a GUID-named folder on the domain controller and running `Import-GPO` by
+hand, at the moment least suited to it.
+
+**Restoring is not a second write path.** The contents of the chosen backup become
+the desired state and the rest is the ordinary sequence: a fresh backup of what is
+there now, a diff to preview, then the same import (D1, D2). Three consequences
+fall out for free rather than being designed:
+
+- a restore is previewed like anything else, so nobody restores blind;
+- a restore takes its own backup first, so a restore chosen by mistake is not a
+  dead end;
+- a restore is verified by read-back afterwards, like every other write.
+
+`Restore-GPO` was deliberately not used. It restores a GPO's whole state including
+its ACL, which is more than Edict understands, and it would be a write primitive
+outside D1. Importing puts back only Administrative Templates — the import declares
+only `registry.pol` (D22), so security settings and preferences in the same GPO are
+left alone. That is a smaller promise than GPMC makes and the honest one.
+
+**Restore points are found from metadata Edict writes, not from Microsoft's
+`Backup.xml`.** No real `Backup.xml` has ever been captured and read here — the
+fixtures cover `registry.pol` only — so parsing it for the GPO's identity would be
+guessing at a format, which is exactly how the four wrong assumptions happened.
+`edict-backup.json` is written into each working folder instead, recording the GPO,
+the backup id, the time and who took it. Backups from before this existed are not
+listed; they are still on disk and still importable by hand.
+
+Two things the tests caught that reasoning had not:
+
+- **Applying a write copies the whole working folder**, sidecar included, so the
+  same metadata appeared in folders that were not restore points. The metadata now
+  records the folder it belongs to and a copy is ignored.
+- **A backup's reported timestamp cannot be relied on to order restore points** —
+  the fake domain reports the Unix epoch for all of them. The folder name is
+  timestamp-prefixed, so it breaks ties and keeps the order stable.

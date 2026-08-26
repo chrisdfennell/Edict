@@ -27,6 +27,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IGroupPolicyGateway, PowerShellGroupPolicyGateway>();
         services.AddSingleton<IGpoHistory, GpoHistory>();
         services.AddSingleton<IGpoHistoryReader, GpoHistoryReader>();
+        services.AddSingleton<IBackupCatalog, BackupCatalog>();
         services.AddSingleton<GpoWriteService>();
         services.AddSingleton<IRecipeStore, RecipeStore>();
 

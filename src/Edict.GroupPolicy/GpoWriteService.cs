@@ -88,6 +88,7 @@ public sealed class GpoWriteService
 {
     private readonly IGroupPolicyGateway _gateway;
     private readonly IGpoHistory _history;
+    private readonly IBackupCatalog _backups;
     private readonly GpoWriteOptions _options;
     private readonly ILogger<GpoWriteService> _logger;
     private readonly TimeProvider _time;
@@ -95,12 +96,14 @@ public sealed class GpoWriteService
     public GpoWriteService(
         IGroupPolicyGateway gateway,
         IGpoHistory history,
+        IBackupCatalog backups,
         IOptions<GpoWriteOptions> options,
         ILogger<GpoWriteService> logger,
         TimeProvider time)
     {
         _gateway = gateway;
         _history = history;
+        _backups = backups;
         _options = options.Value;
         _logger = logger;
         _time = time;
@@ -122,6 +125,9 @@ public sealed class GpoWriteService
 
         var backup = await _gateway
             .BackupGpoAsync(gpoId, seedPath, $"Edict pre-write backup of '{gpoDisplayName}'", cancellationToken)
+            .ConfigureAwait(false);
+
+        await IndexAsync(backup, gpoId, gpoDisplayName, seedPath, "before", cancellationToken)
             .ConfigureAwait(false);
 
         var seed = GpoBackupFolder.Open(seedPath, backup.BackupId);
@@ -155,6 +161,85 @@ public sealed class GpoWriteService
     }
 
     /// <summary>
+    /// Prepares a write that puts a GPO back to what a previous backup holds.
+    /// </summary>
+    /// <remarks>
+    /// Restoring is not a separate write path. The contents of the old backup
+    /// become the desired state and everything else is the ordinary sequence: a
+    /// fresh backup of what is there now, a diff to preview, then the same import
+    /// (D1). So a restore is itself undoable, and a restore that goes wrong leaves
+    /// a restore point of its own.
+    ///
+    /// Only Administrative Templates are put back, because that is all Edict reads
+    /// and writes. A GPO carrying security settings or preferences keeps them: the
+    /// import declares only registry.pol (D22), so the other extensions are not
+    /// touched. That is a smaller promise than GPMC's Restore-GPO makes, and it is
+    /// the honest one for what this tool understands.
+    /// </remarks>
+    public async Task<PendingPolicyWrite> PrepareRestoreAsync(
+        RestorePoint point,
+        string gpoDisplayName,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(point);
+
+        GpoBackupFolder source;
+
+        try
+        {
+            source = GpoBackupFolder.Open(point.Path, point.BackupId);
+            source.Validate();
+        }
+        catch (GpoBackupException ex)
+        {
+            throw new GroupPolicyException(
+                GroupPolicyErrorCategory.Unknown,
+                $"The backup at '{point.Path}' cannot be read, so it cannot be restored from.",
+                ex.Message,
+                ex);
+        }
+
+        var desired = AllHives.ToDictionary(
+            hive => hive,
+            hive => source.ReadRegistry(hive));
+
+        _logger.LogWarning(
+            "Preparing to restore '{DisplayName}' to the backup taken at {TakenAt} from {Path}",
+            gpoDisplayName,
+            point.TakenAt,
+            point.Path);
+
+        return await PrepareAsync(point.GpoId, gpoDisplayName, desired, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Records that a working folder holds a restorable copy of a GPO.
+    /// </summary>
+    /// <remarks>
+    /// The metadata goes in the working folder, beside the backup rather than
+    /// inside it, so nothing Edict writes can end up in what gets imported.
+    /// </remarks>
+    private async Task IndexAsync(
+        GpoBackupRecord backup,
+        Guid gpoId,
+        string gpoDisplayName,
+        string workingFolder,
+        string purpose,
+        CancellationToken cancellationToken) =>
+        await _backups.WriteAsync(
+            new RestorePoint(
+                gpoId,
+                gpoDisplayName,
+                backup.BackupId,
+                workingFolder,
+                backup.TakenAt,
+                purpose,
+                CurrentActor(),
+                Note: null),
+            cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
     /// Prepares a write from a change set, which needs the GPO's current contents
     /// before the desired state can be composed — an import replaces rather than
     /// merges, so the desired state is the whole of what the GPO should contain.
@@ -171,6 +256,9 @@ public sealed class GpoWriteService
 
         var backup = await _gateway
             .BackupGpoAsync(gpoId, seedPath, $"Edict pre-write backup of '{gpoDisplayName}'", cancellationToken)
+            .ConfigureAwait(false);
+
+        await IndexAsync(backup, gpoId, gpoDisplayName, seedPath, "before", cancellationToken)
             .ConfigureAwait(false);
 
         var seed = GpoBackupFolder.Open(seedPath, backup.BackupId);

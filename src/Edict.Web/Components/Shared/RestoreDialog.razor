@@ -1,0 +1,233 @@
+@using Edict.GroupPolicy
+@using Edict.Policy
+@inject IBackupCatalog Backups
+@inject GpoWriteService Writes
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Put @GpoName back</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        @if (_loading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+        }
+
+        @if (_pending is null)
+        {
+            <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+                Every change Edict makes takes a backup first. Choose one to put this GPO's
+                Administrative Template settings back to.
+            </MudText>
+
+            @if (!_loading && _points.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                    There are no restore points for this GPO. Edict records one before every
+                    change it makes, so the first will appear after the next change.
+                </MudAlert>
+            }
+
+            <div style="max-height: 18rem; overflow-y: auto;">
+                <MudList T="RestorePoint"
+                         @bind-SelectedValue="_selected"
+                         SelectionMode="SelectionMode.SingleSelection"
+                         Dense="true">
+                    @foreach (var point in _points)
+                    {
+                        <MudListItem T="RestorePoint" Value="@point" Disabled="@_busy"
+                                     Icon="@Icons.Material.Filled.Restore">
+                            <MudText Typo="Typo.body2">
+                                @point.TakenAt.ToLocalTime().ToString("f")
+                            </MudText>
+                            <MudText Typo="Typo.caption" Class="edict-detail-label d-block">
+                                Taken before a change by @point.Author
+                            </MudText>
+                        </MudListItem>
+                    }
+                </MudList>
+            </div>
+        }
+        else
+        {
+            @* Nothing is written until this has been read. *@
+            <MudText Typo="Typo.body2" Class="mb-3">
+                Putting <strong>@GpoName</strong> back to
+                <strong>@_pending.Backup.TakenAt.ToLocalTime().ToString("f")</strong> would make
+                these changes:
+            </MudText>
+
+            @if (_pending.IsNoOp)
+            {
+                <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true">
+                    Nothing would change — this GPO already matches that backup.
+                </MudAlert>
+            }
+            else
+            {
+                <div style="max-height: 18rem; overflow-y: auto;">
+                    <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                        <tbody>
+                            @foreach (var change in _pending.Changes)
+                            {
+                                <tr>
+                                    <td style="width: 6rem;">
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                                 Color="@ChangeColor(change.Kind)">
+                                            @change.Kind
+                                        </MudChip>
+                                    </td>
+                                    <td>
+                                        <MudText Typo="Typo.caption">@change.Describe()</MudText>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                </div>
+
+                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                    A fresh backup of what is there now is taken first, so this restore can
+                    itself be undone. Only Administrative Templates are put back — anything
+                    else in this GPO is left alone.
+                </MudAlert>
+            }
+        }
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                @_error
+            </MudAlert>
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())" Disabled="@_busy">Cancel</MudButton>
+
+        @if (_pending is null)
+        {
+            <MudButton Color="Color.Primary"
+                       Variant="Variant.Filled"
+                       Disabled="@(_busy || _selected is null)"
+                       OnClick="PreviewAsync">
+                Preview the restore
+            </MudButton>
+        }
+        else
+        {
+            <MudButton Variant="Variant.Text" Disabled="@_busy" OnClick="@(() => _pending = null)">
+                Choose another
+            </MudButton>
+
+            <MudButton Color="Color.Error"
+                       Variant="Variant.Filled"
+                       Disabled="@(_busy || _pending.IsNoOp)"
+                       OnClick="ApplyAsync">
+                Restore
+            </MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter] public Guid GpoId { get; set; }
+    [Parameter] public string GpoName { get; set; } = string.Empty;
+
+    private IReadOnlyList<RestorePoint> _points = [];
+    private RestorePoint? _selected;
+    private PendingPolicyWrite? _pending;
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _points = await Backups.ForGpoAsync(GpoId);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task PreviewAsync()
+    {
+        if (_selected is not { } point)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            // Preparing takes the pre-write backup and computes the diff. It writes
+            // nothing to the GPO itself.
+            _pending = await Writes.PrepareRestoreAsync(point, GpoName);
+        }
+        catch (GroupPolicyException ex)
+        {
+            _error = ex.Remedy is { } remedy ? $"{ex.Message} {remedy}" : ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ApplyAsync()
+    {
+        if (_pending is not { } pending)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var result = await Writes.ApplyAsync(pending);
+            Dialog.Close(DialogResult.Ok(result.Applied.Count));
+        }
+        catch (PolicyVerificationException ex)
+        {
+            _error = $"{ex.Message} {string.Join("; ", ex.Differences.Select(d => d.Describe()))}";
+        }
+        catch (GroupPolicyException ex)
+        {
+            _error = ex.Remedy is { } remedy ? $"{ex.Message} {remedy}" : ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static Color ChangeColor(PolicyChangeKind kind) => kind switch
+    {
+        PolicyChangeKind.Added => Color.Success,
+        PolicyChangeKind.Removed => Color.Error,
+        _ => Color.Warning,
+    };
+}
