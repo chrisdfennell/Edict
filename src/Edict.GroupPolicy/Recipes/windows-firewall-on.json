@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "windows-firewall-on",
+  "name": "Windows Firewall on everywhere",
+  "description": "Turns the firewall on for the domain profile and the standard profile, and stops it being switched off locally. Two settings because the profiles are configured separately — turning on only the domain profile leaves a laptop unprotected the moment it leaves the office.",
+  "parameters": [],
+  "settings": [
+    {
+      "policyId": "Microsoft.Policies.WindowsFirewall:WF_EnableFirewall_Name_1",
+      "policyName": "Windows Defender Firewall: Protect all network connections (domain profile)",
+      "state": "Enabled",
+      "hive": "Machine"
+    },
+    {
+      "policyId": "Microsoft.Policies.WindowsFirewall:WF_EnableFirewall_Name_2",
+      "policyName": "Windows Defender Firewall: Protect all network connections (standard profile)",
+      "state": "Enabled",
+      "hive": "Machine"
+    }
+  ]
+}

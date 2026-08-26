@@ -17,10 +17,17 @@ namespace Edict.Policy;
 /// </remarks>
 public sealed class PolicyChangeSet
 {
-    private readonly Dictionary<string, (PolicyDefinition Policy, PolicySelection Selection)> _staged =
-        new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Keyed by policy <em>and</em> hive. A policy whose class is Both is genuinely
+    /// two settings — "Always install with elevated privileges" has to be set on
+    /// each half, and it is the pair that matters — so keying by policy id alone
+    /// silently discarded one of them.
+    /// </summary>
+    private readonly Dictionary<(string PolicyId, PolicyHive Hive),
+        (PolicyDefinition Policy, PolicySelection Selection)> _staged = new(StagedKeyComparer.Instance);
 
-    public IReadOnlyCollection<string> StagedPolicyIds => _staged.Keys;
+    public IReadOnlyCollection<string> StagedPolicyIds =>
+        [.. _staged.Keys.Select(k => k.PolicyId).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     public int Count => _staged.Count;
 
@@ -33,17 +40,54 @@ public sealed class PolicyChangeSet
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(selection);
 
-        _staged[policy.Id] = (policy, selection);
+        _staged[(policy.Id, selection.Hive)] = (policy, selection);
     }
 
-    public bool Unstage(string policyId) => _staged.Remove(policyId);
+    /// <summary>Removes a policy from one hive.</summary>
+    public bool Unstage(string policyId, PolicyHive hive) => _staged.Remove((policyId, hive));
+
+    /// <summary>Removes a policy from both hives.</summary>
+    public bool Unstage(string policyId)
+    {
+        var removed = false;
+
+        foreach (var hive in (PolicyHive[])[PolicyHive.Machine, PolicyHive.User])
+        {
+            removed |= _staged.Remove((policyId, hive));
+        }
+
+        return removed;
+    }
 
     public void Clear() => _staged.Clear();
 
-    public bool Contains(string policyId) => _staged.ContainsKey(policyId);
+    /// <summary>Whether this policy is staged for either hive.</summary>
+    public bool Contains(string policyId) =>
+        _staged.Keys.Any(k => string.Equals(k.PolicyId, policyId, StringComparison.OrdinalIgnoreCase));
 
+    public bool Contains(string policyId, PolicyHive hive) => _staged.ContainsKey((policyId, hive));
+
+    /// <summary>
+    /// What is staged for this policy, from either hive. Where a policy is staged for
+    /// both, the machine half is returned; callers that care pass a hive.
+    /// </summary>
     public (PolicyDefinition Policy, PolicySelection Selection)? Get(string policyId) =>
-        _staged.TryGetValue(policyId, out var staged) ? staged : null;
+        Get(policyId, PolicyHive.Machine) ?? Get(policyId, PolicyHive.User);
+
+    public (PolicyDefinition Policy, PolicySelection Selection)? Get(string policyId, PolicyHive hive) =>
+        _staged.TryGetValue((policyId, hive), out var staged) ? staged : null;
+
+    private sealed class StagedKeyComparer : IEqualityComparer<(string PolicyId, PolicyHive Hive)>
+    {
+        public static readonly StagedKeyComparer Instance = new();
+
+        public bool Equals((string PolicyId, PolicyHive Hive) x, (string PolicyId, PolicyHive Hive) y) =>
+            x.Hive == y.Hive
+            && string.Equals(x.PolicyId, y.PolicyId, StringComparison.OrdinalIgnoreCase);
+
+        public int GetHashCode((string PolicyId, PolicyHive Hive) obj) =>
+            HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.PolicyId), obj.Hive);
+    }
 
     /// <summary>
     /// Composes the complete contents each hive should have once this change set is

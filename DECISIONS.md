@@ -767,3 +767,43 @@ RDP's encryption level, AutoPlay's drive scope, and the diagnostic data level.
 Their help text spells out what each index means so a wrong one is at least
 visible, but this is a real weakness and worth revisiting if recipes get much use.
 Referring to options by their underlying value would need the emitter to change.
+
+## D31 — Writing real recipes found two bugs in the write path
+
+Five more recipes were added (Windows Update on a schedule, Windows Firewall on
+everywhere, Defender real-time and PUA protection, never install MSI packages
+elevated, block insecure guest logons), bringing the shipped set to eleven. Each
+was bound against a real ADMX catalog and *planned* through `PolicyChangeSet`, not
+merely emitted — and doing that surfaced two defects that had nothing to do with
+recipes. Both would have hit an operator staging the same settings by hand.
+
+**A policy that writes its own value name twice looked like a conflict.** Some
+policies declare a `valueName` and an element that writes to the same name —
+"Join Microsoft MAPS" and "Configure detection for potentially unwanted
+applications" are both like this. Enabling one emitted the policy's enabled value
+*and* the element's chosen value, so the change set reported "two settings
+disagree" and refused to plan. Only the option whose value happened to equal the
+policy's enabled value worked; MAPS was usable at Basic and nowhere else.
+
+`PolicyValueEmitter` now collapses values a single policy writes more than once,
+keeping the last — the element's, which is what the client ends up with after both
+writes land. This is confined to one policy's own output: two *different* policies
+writing the same value is still reported as a conflict for the operator to resolve.
+
+*Not yet confirmed against GPMC.* The reasoning is strong — any other reading makes
+those policies unusable at most of their settings — but no captured backup covers
+this shape. `tools\Capture-BackupFixture.ps1` against a GPO with "Join Microsoft
+MAPS" set to Advanced would settle it and give the comparison tests a fixture.
+
+**A policy staged for both hives silently lost one.** `PolicyChangeSet` keyed by
+policy id alone, so staging a policy of class Both for the machine half and then
+the user half replaced the first with the second. It is now keyed by policy *and*
+hive.
+
+This one matters beyond tidiness: "Always install with elevated privileges" is a
+privilege escalation only when both halves are set, so the recipe that turns it off
+has to write both. Under the old key it wrote one, reported success, and left the
+hole open — a GPO that looks configured and is not.
+
+`Unstage`, `Contains` and `Get` keep their single-argument forms, meaning "any
+hive", and gained hive-aware overloads.

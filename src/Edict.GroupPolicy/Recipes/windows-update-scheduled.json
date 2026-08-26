@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "id": "windows-update-scheduled",
+  "name": "Windows Update: download and install on a schedule",
+  "description": "Machines fetch updates themselves and install them at a set time rather than waiting for someone to click. Pick a time when the machines are on but nobody is working.",
+  "parameters": [
+    {
+      "name": "Day",
+      "label": "Install day",
+      "help": "The option's position in the list: 0 = every day, then 1 = Sunday through 7 = Saturday.",
+      "type": "Choice",
+      "default": "0",
+      "choices": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7"
+      ]
+    },
+    {
+      "name": "Hour",
+      "label": "Install time",
+      "help": "The option's position in the list: 0 = automatic, then 1 = 00:00 through 24 = 23:00. So 03:00 is 4.",
+      "type": "Choice",
+      "default": "4",
+      "choices": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24"
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "policyId": "Microsoft.Policies.WindowsUpdate:AutoUpdateCfg",
+      "policyName": "Configure Automatic Updates",
+      "state": "Enabled",
+      "hive": "Machine",
+      "elementValues": {
+        "AutoUpdateMode": "2",
+        "AutoUpdateSchDay": "{{Day}}",
+        "AutoUpdateSchTime": "{{Hour}}"
+      }
+    }
+  ]
+}

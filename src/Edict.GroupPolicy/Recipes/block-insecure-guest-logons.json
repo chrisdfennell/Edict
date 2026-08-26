@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "block-insecure-guest-logons",
+  "name": "Block insecure guest logons to file shares",
+  "description": "Stops Windows falling back to unauthenticated guest access when connecting to an SMB share. Guest connections are unsigned and unencrypted, so anything on the network can tamper with them — and a share that works only as guest is usually a NAS that should be configured properly instead.",
+  "parameters": [],
+  "settings": [
+    {
+      "policyId": "Microsoft.Policies.LanmanWorkstation:Pol_EnableInsecureGuestLogons",
+      "policyName": "Enable insecure guest logons",
+      "state": "Disabled",
+      "hive": "Machine"
+    }
+  ]
+}

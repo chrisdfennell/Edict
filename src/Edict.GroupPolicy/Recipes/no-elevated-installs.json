@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "no-elevated-installs",
+  "name": "Never install MSI packages elevated",
+  "description": "Closes a well-known privilege escalation: with 'Always install with elevated privileges' turned on in both the computer and user halves, any standard user can install an MSI of their choosing as SYSTEM. Both halves must be set — it is the pair that creates the hole, so turning off only one leaves it open.",
+  "parameters": [],
+  "settings": [
+    {
+      "policyId": "Microsoft.Policies.MSI:AlwaysInstallElevated",
+      "policyName": "Always install with elevated privileges (computer)",
+      "state": "Disabled",
+      "hive": "Machine"
+    },
+    {
+      "policyId": "Microsoft.Policies.MSI:AlwaysInstallElevated",
+      "policyName": "Always install with elevated privileges (user)",
+      "state": "Disabled",
+      "hive": "User"
+    }
+  ]
+}

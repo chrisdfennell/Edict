@@ -279,4 +279,97 @@ public class PolicyChangeSetTests
         Assert.True(plan.IsValid);
         Assert.Empty(plan.Desired);
     }
+
+    // --- A policy staged for both hives ---------------------------------------
+    //
+    // A policy whose class is Both is genuinely two settings. "Always install with
+    // elevated privileges" is the example that matters: it is the computer half and
+    // the user half together that create the privilege escalation, so turning off
+    // only one leaves it open.
+
+    [Fact]
+    public void The_same_policy_can_be_staged_for_both_hives()
+    {
+        var policy = Policy("A", "AlwaysInstallElevated");
+
+        var changeSet = new PolicyChangeSet();
+        changeSet.Stage(policy, new PolicySelection("A", PolicyState.Disabled, PolicyHive.Machine, new Dictionary<string, string?>()));
+        changeSet.Stage(policy, new PolicySelection("A", PolicyState.Disabled, PolicyHive.User, new Dictionary<string, string?>()));
+
+        // Keyed by policy id alone, the second staging silently replaced the first
+        // and only one half was ever written.
+        Assert.Equal(2, changeSet.Count);
+
+        var plan = changeSet.Plan(new Dictionary<PolicyHive, IReadOnlyList<RegistryPolEntry>>
+        {
+            [PolicyHive.Machine] = [],
+            [PolicyHive.User] = [],
+        });
+
+        Assert.Empty(plan.Problems);
+        Assert.Single(plan.Desired[PolicyHive.Machine]);
+        Assert.Single(plan.Desired[PolicyHive.User]);
+    }
+
+    [Fact]
+    public void Staging_the_same_policy_and_hive_twice_replaces_it()
+    {
+        var policy = Policy("A", "Mine");
+
+        var changeSet = new PolicyChangeSet();
+        changeSet.Stage(policy, Enabled("A"));
+        changeSet.Stage(policy, new PolicySelection("A", PolicyState.Disabled, PolicyHive.Machine, new Dictionary<string, string?>()));
+
+        Assert.Equal(1, changeSet.Count);
+        Assert.Equal(PolicyState.Disabled, changeSet.Get("A", PolicyHive.Machine)!.Value.Selection.State);
+    }
+
+    [Fact]
+    public void Unstaging_by_hive_leaves_the_other_half()
+    {
+        var policy = Policy("A", "Mine");
+
+        var changeSet = new PolicyChangeSet();
+        changeSet.Stage(policy, Enabled("A"));
+        changeSet.Stage(policy, new PolicySelection("A", PolicyState.Enabled, PolicyHive.User, new Dictionary<string, string?>()));
+
+        Assert.True(changeSet.Unstage("A", PolicyHive.Machine));
+
+        Assert.False(changeSet.Contains("A", PolicyHive.Machine));
+        Assert.True(changeSet.Contains("A", PolicyHive.User));
+        Assert.True(changeSet.Contains("A"));
+    }
+
+    [Fact]
+    public void Unstaging_without_a_hive_removes_both()
+    {
+        var policy = Policy("A", "Mine");
+
+        var changeSet = new PolicyChangeSet();
+        changeSet.Stage(policy, Enabled("A"));
+        changeSet.Stage(policy, new PolicySelection("A", PolicyState.Enabled, PolicyHive.User, new Dictionary<string, string?>()));
+
+        Assert.True(changeSet.Unstage("A"));
+        Assert.False(changeSet.Contains("A"));
+        Assert.True(changeSet.IsEmpty);
+    }
+
+    [Fact]
+    public void A_policy_staged_for_one_hive_leaves_the_other_untouched()
+    {
+        // The user half of the GPO is not mentioned, so it must be left exactly as
+        // it is rather than emptied.
+        var policy = Policy("A", "Mine");
+
+        var changeSet = new PolicyChangeSet();
+        changeSet.Stage(policy, Enabled("A"));
+
+        var plan = changeSet.Plan(new Dictionary<PolicyHive, IReadOnlyList<RegistryPolEntry>>
+        {
+            [PolicyHive.Machine] = [],
+            [PolicyHive.User] = [Existing("SomethingElse")],
+        });
+
+        Assert.False(plan.Desired.ContainsKey(PolicyHive.User));
+    }
 }

@@ -109,6 +109,8 @@ public static class PolicyValueEmitter
                 break;
         }
 
+        entries = CollapseOwnOverwrites(entries);
+
         if (entries.Count == 0 && problems.Count == 0)
         {
             // A policy that writes nothing when enabled would look configured in the
@@ -122,6 +124,65 @@ public static class PolicyValueEmitter
     }
 
     /// <summary>Emits every selection for one hive, in a stable order.</summary>
+    /// <summary>
+    /// Collapses values a single policy writes more than once, keeping the last.
+    /// </summary>
+    /// <remarks>
+    /// Some policies declare a <c>valueName</c> of their own <em>and</em> an element
+    /// that writes to the same name — "Join Microsoft MAPS" and "Configure detection
+    /// for potentially unwanted applications" are both like this. Enabling such a
+    /// policy writes the enabled value first and then the element's chosen value on
+    /// top, so what the client ends up with is the element's.
+    ///
+    /// Without this, every option except the one that happens to equal the policy's
+    /// enabled value looked like two settings disagreeing, and the change set
+    /// refused to plan. That made those policies unusable at most of their settings.
+    ///
+    /// This is deliberately confined to one policy's own output. Two <em>different</em>
+    /// policies writing the same value really is a conflict for the operator to
+    /// resolve, and <see cref="EmitAll"/> still reports it.
+    ///
+    /// The last value wins but keeps the first one's position, so the policy's own
+    /// value stays where it was in the file. Which order GPMC writes these in has not
+    /// been captured from a real backup; only the resulting value has been reasoned
+    /// about, and the value is what the client reads.
+    /// </remarks>
+    private static List<RegistryPolEntry> CollapseOwnOverwrites(List<RegistryPolEntry> entries)
+    {
+        if (entries.Count < 2)
+        {
+            return entries;
+        }
+
+        var lastByIdentity = new Dictionary<(string Key, string ValueName), RegistryPolEntry>(
+            RegistryIdentityComparer.Instance);
+
+        foreach (var entry in entries)
+        {
+            lastByIdentity[(entry.Key, entry.ValueName)] = entry;
+        }
+
+        if (lastByIdentity.Count == entries.Count)
+        {
+            return entries;
+        }
+
+        var seen = new HashSet<(string Key, string ValueName)>(RegistryIdentityComparer.Instance);
+        var collapsed = new List<RegistryPolEntry>(lastByIdentity.Count);
+
+        foreach (var entry in entries)
+        {
+            var identity = (entry.Key, entry.ValueName);
+
+            if (seen.Add(identity))
+            {
+                collapsed.Add(lastByIdentity[identity]);
+            }
+        }
+
+        return collapsed;
+    }
+
     public static PolicyEmitResult EmitAll(
         IReadOnlyDictionary<string, PolicyDefinition> catalog,
         IEnumerable<PolicySelection> selections)

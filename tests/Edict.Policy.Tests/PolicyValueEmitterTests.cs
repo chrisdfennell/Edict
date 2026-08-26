@@ -501,4 +501,125 @@ public class PolicyValueEmitterTests
 
         Assert.True(result.IsValid, string.Join("; ", result.Problems));
     }
+
+    // --- A policy that writes the same value twice ---------------------------
+    //
+    // Some real policies declare a valueName of their own and an element that
+    // writes to the same name: "Join Microsoft MAPS" and "Configure detection for
+    // potentially unwanted applications" are both like this. The element's value is
+    // the one the client ends up with.
+
+    [Fact]
+    public void An_element_writing_the_policys_own_value_name_wins()
+    {
+        var policy = Policy(
+            valueName: "Level",
+            elements:
+            [
+                new PolicyElement
+                {
+                    Id = "E",
+                    Kind = PolicyElementKind.Enum,
+                    ValueName = "Level",
+                    Options =
+                    [
+                        new PolicyEnumOption("Off", RegistryValue.Number(0), []),
+                        new PolicyEnumOption("Basic", RegistryValue.Number(1), []),
+                        new PolicyEnumOption("Advanced", RegistryValue.Number(2), []),
+                    ],
+                },
+            ]);
+
+        var result = PolicyValueEmitter.Emit(policy, Select(PolicyState.Enabled, ("E", "2")));
+
+        Assert.Empty(result.Problems);
+
+        // One entry, not two. Before this was fixed the policy's enabled value (1)
+        // and the element's value (2) were both emitted, and the change set refused
+        // to plan because two settings appeared to disagree.
+        var entry = Assert.Single(result.Entries);
+
+        Assert.Equal("Level", entry.ValueName);
+        Assert.Equal(2u, BitConverter.ToUInt32(entry.Data));
+    }
+
+    [Fact]
+    public void The_option_that_matches_the_enabled_value_still_writes_once()
+    {
+        var policy = Policy(
+            valueName: "Level",
+            elements:
+            [
+                new PolicyElement
+                {
+                    Id = "E",
+                    Kind = PolicyElementKind.Enum,
+                    ValueName = "Level",
+                    Options =
+                    [
+                        new PolicyEnumOption("Off", RegistryValue.Number(0), []),
+                        new PolicyEnumOption("Basic", RegistryValue.Number(1), []),
+                    ],
+                },
+            ]);
+
+        var result = PolicyValueEmitter.Emit(policy, Select(PolicyState.Enabled, ("E", "1")));
+
+        Assert.Empty(result.Problems);
+        Assert.Single(result.Entries);
+    }
+
+    [Fact]
+    public void Values_a_policy_writes_only_once_are_left_alone()
+    {
+        // The collapse must not disturb the ordinary case.
+        var policy = Policy(
+            valueName: "Configured",
+            elements: [Element(PolicyElementKind.Decimal, valueName: "Seconds")]);
+
+        var result = PolicyValueEmitter.Emit(policy, Select(PolicyState.Enabled, ("E", "900")));
+
+        Assert.Empty(result.Problems);
+        Assert.Equal(["Configured", "Seconds"], result.Entries.Select(e => e.ValueName));
+    }
+
+    [Fact]
+    public void Two_different_policies_writing_the_same_value_is_still_a_conflict()
+    {
+        // Collapsing is confined to one policy's own output. Two policies
+        // disagreeing is a real conflict for the operator to resolve.
+        var first = Policy(valueName: "Shared");
+
+        var second = new PolicyDefinition
+        {
+            Id = "Test.Policies:Other",
+            Name = "Other",
+            Namespace = "Test.Policies",
+            DisplayName = "Another setting",
+            CategoryPath = "Test",
+            Class = PolicyClass.Machine,
+            RegistryKey = Key,
+            ValueName = "Shared",
+            EnabledValue = RegistryValue.Number(7),
+            EnabledList = [],
+            DisabledList = [],
+            Elements = [],
+            SourceFile = "Test.admx",
+        };
+
+        var catalog = new Dictionary<string, PolicyDefinition>
+        {
+            [first.Id] = first,
+            [second.Id] = second,
+        };
+
+        var result = PolicyValueEmitter.EmitAll(
+            catalog,
+            [
+                new PolicySelection(first.Id, PolicyState.Enabled, PolicyHive.Machine, new Dictionary<string, string?>()),
+                new PolicySelection(second.Id, PolicyState.Enabled, PolicyHive.Machine, new Dictionary<string, string?>()),
+            ]);
+
+        Assert.Contains(result.Problems, p => p.Contains("disagree"));
+    }
 }

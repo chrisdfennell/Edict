@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "defender-protection",
+  "name": "Defender: real-time protection and PUA blocking",
+  "description": "Keeps real-time protection on and blocks potentially unwanted applications — the bundled toolbars and 'optimisers' that are not quite malware. Note the first setting is 'Turn off real-time protection' set to Disabled: that double negative is Microsoft's, and it is what forces protection to stay on.",
+  "parameters": [
+    {
+      "name": "CloudProtection",
+      "label": "Cloud-delivered protection (MAPS)",
+      "help": "The option's position in the list: 0 = off, 1 = basic, 2 = advanced. Advanced sends more information about what was found to Microsoft.",
+      "type": "Choice",
+      "default": "1",
+      "choices": [
+        "0",
+        "1",
+        "2"
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "policyId": "Microsoft.Policies.WindowsDefender:DisableRealtimeMonitoring",
+      "policyName": "Turn off real-time protection",
+      "state": "Disabled",
+      "hive": "Machine"
+    },
+    {
+      "policyId": "Microsoft.Policies.WindowsDefender:Root_PUAProtection",
+      "policyName": "Configure detection for potentially unwanted applications",
+      "state": "Enabled",
+      "hive": "Machine",
+      "elementValues": {
+        "Root_PUAProtection": "1"
+      }
+    },
+    {
+      "policyId": "Microsoft.Policies.WindowsDefender:SpynetReporting",
+      "policyName": "Join Microsoft MAPS",
+      "state": "Enabled",
+      "hive": "Machine",
+      "elementValues": {
+        "SpynetReporting": "{{CloudProtection}}"
+      }
+    }
+  ]
+}
