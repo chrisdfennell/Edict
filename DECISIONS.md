@@ -848,3 +848,37 @@ Two things the tests caught that reasoning had not:
 - **A backup's reported timestamp cannot be relied on to order restore points** —
   the fake domain reports the Unix epoch for all of them. The folder name is
   timestamp-prefixed, so it breaks ties and keeps the order stable.
+
+## D33 — Which GPO sets this, and what two GPOs disagree about
+
+The question GPMC cannot answer. Edict already reads a GPO's settings and resolves
+them back to named policies, so answering it across the whole domain needed only
+somewhere to hold the answers.
+
+**Reading every GPO is explicit and never automatic.** There is no cmdlet that
+enumerates a GPO's registry values, so reading one means backing it up — an index
+of the domain is one `Backup-GPO` per GPO. It runs when the operator asks, shows
+progress, and records when it was built, because a stale answer read as a current
+one is worse than no answer. A GPO that cannot be read is listed as a failure and
+the index says it is incomplete rather than looking whole.
+
+**Disagreements are found at the registry value, not the policy.** Two different
+policies can write the same value — that is the case worth catching and the one
+comparing policies by name would miss entirely. Values no definition claims are
+included too: they take effect whether or not Edict can name them.
+
+Deliberately excluded, because they would be noise or guesses:
+
+- **Two GPOs setting the same value the same way** is redundant, not dangerous.
+- **One GPO writing a value twice** cannot disagree with itself.
+- **The same value name in different hives** is two different files applied to two
+  different things.
+
+**Nothing says which GPO wins.** That depends on link order (still unverified,
+D8) and on where each GPO is linked. A precedence claim that might be backwards
+would be worse than none, so the screen lists what disagrees and stops there.
+
+The analysis itself lives in `Edict.Policy` as pure computation over snapshots, so
+it is tested without a domain; the web layer only gathers and caches. That split
+is why the awkward cases above have tests at all — there is no test project for
+the web layer.

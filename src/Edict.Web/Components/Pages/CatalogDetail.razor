@@ -3,6 +3,7 @@
 @using Edict.Data
 @inject PolicyCatalogStore Store
 @inject Edict.Web.Services.PolicyEditSession Session
+@inject Edict.Web.Services.GpoSettingsIndex Index
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 
@@ -49,6 +50,35 @@
 @if (_loading)
 {
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@* The question GPMC cannot answer. Only shown once the index has been built,
+   because building it reads every GPO in the domain. *@
+@if (_policy is not null && Index.IsBuilt)
+{
+    var uses = Index.WhereConfigured(_policy.Id);
+
+    <MudAlert Severity="@(uses.Count == 0 ? Severity.Normal : Severity.Info)"
+              Variant="Variant.Outlined" Dense="true" Class="mb-4">
+        @if (uses.Count == 0)
+        {
+            <text>No GPO configures this, as of @Index.BuiltAt?.ToLocalTime().ToString("g").</text>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mb-1">
+                Configured in @uses.Count GPO(s), as of @Index.BuiltAt?.ToLocalTime().ToString("g"):
+            </MudText>
+
+            @foreach (var use in uses)
+            {
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                         Href="@($"/gpos/{use.GpoId}")">
+                    @use.GpoDisplayName: @use.Setting.State (@use.Setting.Hive)
+                </MudChip>
+            }
+        }
+    </MudAlert>
 }
 else if (_error is not null)
 {

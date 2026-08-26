@@ -1,0 +1,300 @@
+@page "/across"
+@using Edict.Policy
+@using Edict.Web.Services
+@inject GpoSettingsIndex Index
+@inject NavigationManager Navigation
+
+<PageTitle>Across GPOs — Edict</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
+    <MudText Typo="Typo.h5" HtmlTag="h1">Across GPOs</MudText>
+    <MudSpacer />
+
+    @if (Index.BuiltAt is { } builtAt)
+    {
+        <MudText Typo="Typo.body2" Class="edict-detail-label">
+            @Index.GpoCount GPO(s) read @builtAt.ToLocalTime().ToString("g")
+        </MudText>
+    }
+
+    <MudButton StartIcon="@Icons.Material.Filled.Sync"
+               Variant="@(Index.IsBuilt ? Variant.Outlined : Variant.Filled)"
+               Color="Color.Primary"
+               Size="Size.Small"
+               Disabled="@_building"
+               OnClick="BuildAsync">
+        @(Index.IsBuilt ? "Read them again" : "Read every GPO")
+    </MudButton>
+</MudStack>
+
+<MudText Typo="Typo.body1" Class="edict-detail-label mb-4">
+    Which GPO sets a thing, and what two GPOs disagree about. Answering either means
+    reading every GPO in the domain, so it happens when you ask rather than on its own.
+</MudText>
+
+@if (_building)
+{
+    <MudPaper Class="pa-4 mb-4" Elevation="1">
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Reading @_progress?.Current … @(_progress?.Done ?? 0) of @(_progress?.Total ?? 0)
+        </MudText>
+        <MudProgressLinear Color="Color.Primary"
+                           Value="@Percent"
+                           Buffer="false"
+                           Indeterminate="@(_progress is null)" />
+        <MudText Typo="Typo.caption" Class="edict-detail-label d-block mt-2">
+            Each GPO is backed up to be read — that is the only way to enumerate what one
+            contains. Nothing is changed.
+        </MudText>
+    </MudPaper>
+}
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-4">@_error</MudAlert>
+}
+
+@if (Index.Failures.Count > 0)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
+        <MudText Typo="Typo.subtitle2" Class="mb-1">
+            @Index.Failures.Count GPO(s) could not be read, so this is incomplete
+        </MudText>
+        @foreach (var failure in Index.Failures)
+        {
+            <MudText Typo="Typo.caption" Class="d-block">
+                <strong>@failure.DisplayName</strong> — @failure.Reason
+            </MudText>
+        }
+    </MudAlert>
+}
+
+@if (!Index.IsBuilt && !_building)
+{
+    <MudPaper Class="pa-6" Elevation="1">
+        <MudText Typo="Typo.subtitle1" Class="mb-2">Nothing read yet</MudText>
+        <MudText Typo="Typo.body2" Class="edict-detail-label">
+            Reading every GPO takes a backup of each in turn, so it is a minute or so for a
+            domain this size, not instant. Nothing is written.
+        </MudText>
+    </MudPaper>
+}
+
+@if (Index.IsBuilt)
+{
+    <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" Class="pa-2">
+
+        @* --- Conflicts ------------------------------------------------------ *@
+
+        <MudTabPanel Text="@($"Disagreements ({_conflicts.Count})")">
+            @if (_conflicts.Count == 0)
+            {
+                <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true">
+                    No two GPOs set the same registry value to different things.
+                </MudAlert>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+                    These values are set by more than one GPO, to different things. Which one
+                    wins depends on link order and where each is linked — Edict does not guess
+                    at that, because getting precedence backwards would be worse than saying
+                    nothing.
+                </MudText>
+
+                @foreach (var conflict in _conflicts)
+                {
+                    <MudPaper Class="pa-3 mb-3" Elevation="0" Outlined="true">
+                        <MudText Typo="Typo.subtitle2">@conflict.Describe()</MudText>
+                        <MudText Typo="Typo.caption" Class="edict-detail-label d-block mb-2">
+                            @conflict.Hive — <code>@conflict.Key\@conflict.ValueName</code>
+                        </MudText>
+
+                        <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                            <tbody>
+                                @foreach (var value in conflict.Values)
+                                {
+                                    <tr>
+                                        <td>
+                                            <MudLink Href="@($"/gpos/{value.GpoId}")" Typo="Typo.body2">
+                                                @value.GpoDisplayName
+                                            </MudLink>
+                                        </td>
+                                        <td><MudText Typo="Typo.caption">@value.Value</MudText></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    </MudPaper>
+                }
+            }
+        </MudTabPanel>
+
+        @* --- Set in more than one place ------------------------------------- *@
+
+        <MudTabPanel Text="@($"Set twice ({_duplicated.Count})")">
+            @if (_duplicated.Count == 0)
+            {
+                <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true">
+                    No setting is configured by more than one GPO.
+                </MudAlert>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Class="edict-detail-label mb-3">
+                    Configured in more than one GPO. Not wrong in itself — but each is a place
+                    someone has to remember to change.
+                </MudText>
+
+                <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                    <tbody>
+                        @foreach (var duplicate in _duplicated)
+                        {
+                            <tr>
+                                <td><MudText Typo="Typo.body2">@duplicate.PolicyDisplayName</MudText></td>
+                                <td>
+                                    @foreach (var use in duplicate.Uses)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                                 Href="@($"/gpos/{use.GpoId}")">
+                                            @use.GpoDisplayName: @use.Setting.State
+                                        </MudChip>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+        </MudTabPanel>
+
+        @* --- Search --------------------------------------------------------- *@
+
+        <MudTabPanel Text="Find a setting">
+            <MudTextField @bind-Value="_search"
+                          @bind-Value:after="StateHasChanged"
+                          Placeholder="Setting name, or part of one"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Immediate="true"
+                          Clearable="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Class="mb-3" />
+
+            @if (string.IsNullOrWhiteSpace(_search))
+            {
+                <MudText Typo="Typo.body2" Class="edict-detail-label">
+                    Type a setting name to see every GPO that configures it.
+                </MudText>
+            }
+            else
+            {
+                var matches = Matches().ToList();
+
+                @if (matches.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Class="edict-detail-label">
+                        Nothing configured anywhere matches that.
+                    </MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true" Elevation="0" Striped="true">
+                        <thead>
+                            <tr>
+                                <th>Setting</th>
+                                <th>GPO</th>
+                                <th>State</th>
+                                <th>Where</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var use in matches)
+                            {
+                                <tr>
+                                    <td><MudText Typo="Typo.body2">@use.Setting.Policy.DisplayName</MudText></td>
+                                    <td>
+                                        <MudLink Href="@($"/gpos/{use.GpoId}")" Typo="Typo.body2">
+                                            @use.GpoDisplayName
+                                        </MudLink>
+                                    </td>
+                                    <td><MudText Typo="Typo.body2">@use.Setting.State</MudText></td>
+                                    <td>
+                                        <MudText Typo="Typo.caption" Class="edict-detail-label">
+                                            @use.Setting.Hive
+                                        </MudText>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            }
+        </MudTabPanel>
+    </MudTabs>
+}
+
+@code {
+    private bool _building;
+    private IndexProgress? _progress;
+    private string? _error;
+    private string? _search;
+
+    private IReadOnlyList<ValueConflict> _conflicts = [];
+    private IReadOnlyList<DuplicatedSetting> _duplicated = [];
+
+    private double Percent =>
+        _progress is { Total: > 0 } p ? 100.0 * p.Done / p.Total : 0;
+
+    protected override void OnInitialized() => Recompute();
+
+    private async Task BuildAsync()
+    {
+        _building = true;
+        _error = null;
+        _progress = null;
+
+        var progress = new Progress<IndexProgress>(p => InvokeAsync(() =>
+        {
+            _progress = p;
+            StateHasChanged();
+        }));
+
+        try
+        {
+            await Index.BuildAsync(progress);
+            Recompute();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _building = false;
+        }
+    }
+
+    private void Recompute()
+    {
+        if (!Index.IsBuilt)
+        {
+            return;
+        }
+
+        _conflicts = Index.Conflicts();
+        _duplicated = Index.Duplicated();
+    }
+
+    private IEnumerable<SettingUse> Matches()
+    {
+        var term = _search!.Trim();
+
+        return Index.AllUses()
+            .Where(u => u.Setting.Policy.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || u.Setting.Policy.Id.Contains(term, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(u => u.Setting.Policy.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(u => u.GpoDisplayName, StringComparer.CurrentCultureIgnoreCase);
+    }
+}

@@ -48,6 +48,7 @@ builder.Services.AddSingleton<ScopeOfManagementStore>();
 builder.Services.AddPolicyCatalog(builder.Configuration);
 builder.Services.AddSingleton<PolicyEditSession>();
 builder.Services.AddSingleton<GpoSettingsReader>();
+builder.Services.AddSingleton<GpoSettingsIndex>();
 builder.Services.AddHostedService<CatalogWarmup>();
 builder.Services.AddSingleton<WritePathVerifier>();
 
